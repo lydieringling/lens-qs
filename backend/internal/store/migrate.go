@@ -21,7 +21,7 @@ import (
 	"github.com/myonku/lens-qs-api/migrations"
 )
 
-const LatestSchemaVersion = 17
+const LatestSchemaVersion = 18
 
 // Initialize handles empty databases. The CLI uses Rebuild or Upgrade for
 // older databases, with an inventory fingerprint and verified backup.
@@ -170,6 +170,13 @@ func migrate(ctx context.Context, db *sqlx.DB, driver string, limit int, explici
 		if v > limit || applied[v] {
 			continue
 		}
+		if v == 18 && before != "" {
+			// Verify preserved legacy rows before the new reference drawings are appended.
+			if err = receipt(ctx, tx, before); err != nil {
+				return nil, err
+			}
+			before = ""
+		}
 		if v == 15 {
 			// Serialize the empty-data check with normal API writes before replacing product_lots.
 			if _, err = tx.ExecContext(ctx, `UPDATE write_gate SET last_event_time=last_event_time WHERE id=1`); err != nil {
@@ -195,8 +202,12 @@ func migrate(ctx context.Context, db *sqlx.DB, driver string, limit int, explici
 			if e != nil {
 				return nil, e
 			}
+			lastSequence := "26"
+			if v == 12 {
+				lastSequence = "22"
+			}
 			for _, sample := range types {
-				if v == 12 && sample.SeqNo > "22" {
+				if sample.SeqNo > lastSequence {
 					continue
 				}
 				if _, e = tx.NamedExecContext(ctx, `INSERT INTO sample_types(id,seq_no,drawing_no,sample_model,sample_spec,sample_size,sample_side)

@@ -89,7 +89,7 @@ func TestUpgradeFromElevenLoadsReferenceSampleTypes(t *testing.T) {
 	var samples []data.SampleType
 	err = db.Select(&samples, `SELECT id,seq_no,drawing_no,sample_model,sample_spec,sample_size,sample_side FROM sample_types ORDER BY seq_no`)
 	want, readErr := data.ReferenceSampleTypes()
-	if err != nil || readErr != nil || len(samples) != 22 || !reflect.DeepEqual(samples, want) {
+	if err != nil || readErr != nil || len(samples) != 29 || !reflect.DeepEqual(samples, want) {
 		t.Fatal("upgraded sample catalog does not match the CSV", samples, err, readErr)
 	}
 	var user, hash string
@@ -102,6 +102,53 @@ func TestUpgradeFromElevenLoadsReferenceSampleTypes(t *testing.T) {
 	}
 	if _, err = db.Exec(insert, "form-2", samples[1].ID); err == nil {
 		t.Fatal("schema allowed a duplicate form number across sample types")
+	}
+}
+
+func TestUpgradeFromSeventeenAppendsVID2ReferenceDrawings(t *testing.T) {
+	db, driver := FixtureDB(t, false)
+	ctx := context.Background()
+	if _, err := migrate(ctx, db, driver, 17, true); err != nil {
+		t.Fatal(err)
+	}
+	var before []data.SampleType
+	const catalog = `SELECT id,seq_no,drawing_no,sample_model,sample_spec,sample_size,sample_side FROM sample_types ORDER BY seq_no`
+	if err := db.Select(&before, catalog); err != nil || len(before) != 22 {
+		t.Fatal("schema 0017 must retain the original 22 entries", len(before), err)
+	}
+	for _, query := range []string{
+		`INSERT INTO users(id,username,password_hash,created_at,updated_at) VALUES('kept','kept','hash','2026-11-05T00:00:00Z','2026-11-05T00:00:00Z')`,
+		`INSERT INTO form_registrations(id,shared_form_no,sample_type_id,form_total_qty,version,created_by,created_at) VALUES('form','EXISTING','sample-type-10',1,1,'kept','2026-11-05T00:00:00Z')`,
+		`INSERT INTO sample_drawings(id,seq_no,drawing_no,active,note,created_at,updated_at) VALUES
+			('manual-drawing','90','S1 - MD - R - VID2',0,'preserved','2026-11-05T00:00:00Z','2026-11-05T00:00:00Z'),
+			('manual-sequence','28','Other drawing',1,'preserved','2026-11-05T00:00:00Z','2026-11-05T00:00:00Z')`,
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv, err := Inspect(ctx, db, driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Upgrade(ctx, db, driver, inv.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	var after []data.SampleType
+	if err := db.Select(&after, catalog); err != nil || len(after) != 29 || !reflect.DeepEqual(before, after[:len(before)]) {
+		t.Fatal("upgrade must append seven types and preserve existing rows", len(after), err)
+	}
+	for _, query := range []string{
+		`SELECT COUNT(*) FROM form_registrations WHERE id='form' AND sample_type_id='sample-type-10'`,
+		`SELECT COUNT(*) FROM sample_drawings WHERE id='manual-drawing' AND drawing_no='S1 - MD - R - VID2' AND seq_no='90' AND active=0 AND note='preserved'`,
+		`SELECT COUNT(*) FROM sample_drawings WHERE id='manual-sequence' AND drawing_no='Other drawing' AND seq_no='28' AND active=1`,
+		`SELECT COUNT(*) FROM sample_drawings WHERE drawing_no='S1 - MD - L - VID2' AND seq_no IS NULL AND model_code='VID2' AND spec_code='S1' AND size_code='MD' AND side_code='L'`,
+		`SELECT COUNT(*) FROM shared_catalog_state WHERE id=1 AND version=2`,
+	} {
+		var count int
+		if err := db.Get(&count, query); err != nil || count != 1 {
+			t.Fatal("migration preservation check failed", query, count, err)
+		}
 	}
 }
 

@@ -50,6 +50,10 @@ func TestG2CatalogAndWhitespaceQuery(t *testing.T) {
 
 func TestG2DrawingsBeyond500AndFullConfirmation(t *testing.T) {
 	f := newAPI(t)
+	var baseline int
+	if err := f.db.Get(&baseline, `SELECT COUNT(*) FROM sample_drawings`); err != nil {
+		t.Fatal(err)
+	}
 	items := make([]map[string]any, 501)
 	for i := range items {
 		items[i] = map[string]any{"drawing_no": fmt.Sprintf("D%03d", i), "seq_no": fmt.Sprintf("%03d", i)}
@@ -67,7 +71,7 @@ func TestG2DrawingsBeyond500AndFullConfirmation(t *testing.T) {
 		Total int `json:"total"`
 	}
 	decode(t, f.call("GET", "/dict/drawings?page=6&page_size=100", "", 200).Data, &page)
-	if page.Total != 501 || len(page.Items) != 1 || page.Items[0].No != "D500" || page.Items[0].IsRx != nil {
+	if page.Total != baseline+501 || len(page.Items) != baseline+1 || page.Items[len(page.Items)-1].No != "D500" || page.Items[len(page.Items)-1].IsRx != nil {
 		t.Fatal("reference catalog truncated or unknown Rx lost", page)
 	}
 	response := f.call("POST", "/dict/drawings/import", `{"items":[{"drawing_no":"first"},{"drawing_no":"duplicate","seq_no":"000"}]}`, 422)
@@ -75,8 +79,7 @@ func TestG2DrawingsBeyond500AndFullConfirmation(t *testing.T) {
 		t.Fatal(response)
 	}
 	var count int
-	f.db.Get(&count, `SELECT COUNT(*) FROM sample_drawings`)
-	if count != 501 {
+	if err := f.db.Get(&count, `SELECT COUNT(*) FROM sample_drawings`); err != nil || count != page.Total {
 		t.Fatal("bad import partially committed")
 	}
 	f.call("POST", "/sample/confirm", `{"sample_raw":"example","project":"M1","model":"VID2","is_rx":true}`, 200)

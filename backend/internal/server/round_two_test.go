@@ -643,10 +643,13 @@ func TestG2SharedParsingAndImport(t *testing.T) {
 	if after != n {
 		t.Fatal("cache GET wrote")
 	}
+	if err := f.db.Get(&n, `SELECT COUNT(*) FROM sample_drawings`); err != nil {
+		t.Fatal(err)
+	}
 	f.call("POST", "/dict/drawings/import", `{"items":[{"drawing_no":"D1","seq_no":"01","model_code":"VID2","spec_code":"S1","size_code":"MD","side_code":"R"},{"drawing_no":"D2","seq_no":"02","model_code":"VID2","spec_code":"S1","size_code":"MD","side_code":"R"}]}`, 200)
 	f.call("POST", "/dict/drawings/import", `{"items":[{"drawing_no":"D3","seq_no":"03"},{"drawing_no":"D4","seq_no":"01"}]}`, 422)
 	f.db.Get(&after, `SELECT COUNT(*) FROM sample_drawings`)
-	if after != 2 {
+	if after != n+2 {
 		t.Fatal("import partially committed")
 	}
 	f.call("POST", "/dict/drawings/import", `{"rows":["bad"]}`, 400)
@@ -664,7 +667,7 @@ func TestG2SharedParsingAndImport(t *testing.T) {
 	}
 	raw := " M2 S1 VID2 MD R "
 	decode(t, f.call("POST", "/sample/parse", fmt.Sprintf(`{"sample_raw":%q}`, raw), 200).Data, &parsed)
-	if parsed.Parsed.Raw != raw || parsed.Parsed.IsRx != nil || parsed.Matched || len(parsed.Candidates) != 2 {
+	if parsed.Parsed.Raw != raw || parsed.Parsed.IsRx != nil || parsed.Matched || len(parsed.Candidates) != 3 {
 		t.Fatal(parsed)
 	}
 	f.call("POST", "/sample/confirm", fmt.Sprintf(`{"sample_raw":%q,"project":"M1","is_rx":null}`, raw), 200)

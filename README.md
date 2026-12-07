@@ -14,14 +14,14 @@
 | [系统设计](docs/design.md) | 数据模型、状态、事务、并发、统计与历史回放 |
 | [公共设计](docs/common-design.md) | 账户、字典、模板、解析、安全、备份及性能要求 |
 | [API契约](docs/api.md) | 各端点的输入输出、分页、错误、幂等及调用流程 |
-| [样品参考资料](docs/reference-data.md) | 22 项完整图纸、样品字段及辅助解析 |
+| [样品参考资料](docs/reference-data.md) | 29 项完整图纸、样品字段及辅助解析 |
 | [表单号登记与工序合格率目标](docs/form-registration-and-pass-rate-targets.md) | `0012` 阶段的改造范围及验收场景 |
 | [登记与目标验收记录](docs/form-registration-verification.md) | 本机装配、HTTP 验收和后端测试结果 |
 | [订单批次登记与检验追溯实施计划](docs/order-batch-registration-plan.md) | 订单批次登记规则、实施步骤和验收 |
 
 人员候选、拆分发号和量测分流的阶段记录见[检验填报实施计划](docs/inspection-entry-and-measurement-plan.md)。
 
-当前后端结构版本为 `0017`，默认监听 `:8080`。日常开发、独立库装配、数据库升级及联调方法见[后端说明](backend/README.md)。
+当前后端结构版本为 `0018`，默认监听 `:8080`。日常开发、独立库装配、数据库升级及联调方法见[后端说明](backend/README.md)。
 
 本仓库的开发基线涵盖后端、数据库迁移和 API 契约。前端部署源的使用范围见[入口与发布来源](docs/deployment.md#入口与发布来源)。
 

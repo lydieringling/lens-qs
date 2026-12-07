@@ -111,7 +111,7 @@ func TestFormRegistrationAdmissionAndPermissions(t *testing.T) {
 	_, readOnly := f.newAccount("read-only-admin", `,"is_admin":true,"is_read_only":true`)
 	var catalog struct{ Items []data.SampleType }
 	decode(t, f.request("GET", "/api/v2/dict/sample-types", "", readOnly, "", 200).Data, &catalog)
-	if len(catalog.Items) != 22 || catalog.Items[0].ID != sample05 || catalog.Items[0].DrawingNo != drawing05 || catalog.Items[1].ID != sample06 || catalog.Items[1].DrawingNo != drawing06 {
+	if len(catalog.Items) != 29 || catalog.Items[0].ID != sample05 || catalog.Items[0].DrawingNo != drawing05 || catalog.Items[1].ID != sample06 || catalog.Items[1].DrawingNo != drawing06 {
 		t.Fatal("full sample types are missing or collapsed", catalog.Items)
 	}
 	newType := catalog.Items[18]
@@ -211,6 +211,30 @@ func TestFormRegistrationAdmissionAndPermissions(t *testing.T) {
 	requireReason(t, f.request("PATCH", path, `{"expected_version":2,"patch":{"sample_type_id":"sample-type-06"}}`, staffToken, "wrong-patch", 422), "form_registration_mismatch")
 	toCancel := f.legacySubmission(staff.ID, "cancel-legacy", `{}`)
 	f.request("POST", "/api/v2/submissions/"+toCancel.Submission.ID+"/cancel", `{"expected_version":1,"reason":"旧单取消"}`, staffToken, "cancel-legacy", 200)
+}
+
+func TestNewVID2DrawingInRegistrationAndPassRateTargets(t *testing.T) {
+	f := newAPI(t)
+	const sampleID = "sample-type-27"
+	const drawing = "S1 - MD - R - VID2"
+	batch := f.register("VID2-TEST", sampleID, 10)
+	if batch.SampleIdentity != drawing || batch.SampleSide == nil || *batch.SampleSide != "R" ||
+		batch.SampleModel == nil || *batch.SampleModel != "VID2" {
+		t.Fatal("order batch did not inherit the new VID2 drawing", batch)
+	}
+	var target ledger.PassRateTarget
+	decode(t, f.call("POST", "/pass-rate-targets", fmt.Sprintf(`{"inspection_kind":"NORMAL","operation_id":%q,"sample_type_ids":[%q,%q],"target_percent":98}`, f.op("A"), sample05, sampleID), 201).Data, &target)
+	if len(target.SampleTypes) != 2 || target.SampleTypes[0].ID != sample05 || target.SampleTypes[1].ID != sampleID || target.SampleTypes[1].DrawingNo != drawing {
+		t.Fatal("target did not keep the new drawing separate from the existing qualified drawing", target)
+	}
+	var parsed struct{ Candidates []dictionary.Drawing }
+	decode(t, f.call("POST", "/sample/parse", `{"sample_raw":"S1 - MD - R - VID2"}`, 200).Data, &parsed)
+	for _, candidate := range parsed.Candidates {
+		if candidate.DrawingNo == drawing {
+			return
+		}
+	}
+	t.Fatal("sample parser did not return the new auxiliary reference drawing", parsed.Candidates)
 }
 
 func TestFormRegistrationCorrectionAcrossCurrentAndHistoricalViews(t *testing.T) {

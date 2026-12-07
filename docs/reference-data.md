@@ -44,8 +44,15 @@
 | 24 | S1 - MD - L - SINGLET NON-RX-MONOC | SINGLET | S1 | MD | L | MONOC |
 | 25 | S2 - SM - L - SINGLET NON-RX | SINGLET | S2 | SM | L | 未标注 |
 | 26 | S1 - LG - L - SINGLET NON-RX-MONOC | SINGLET | S1 | LG | L | MONOC |
+| 27 | S1 - MD - R - VID2 | VID2 | S1 | MD | R | 未标注 |
+| 28 | S1 - MD - L - VID2 | VID2 | S1 | MD | L | 未标注 |
+| 29 | S1 - LG - R - VID2 | VID2 | S1 | LG | R | 未标注 |
+| 30 | S1 - LG - L - VID2 | VID2 | S1 | LG | L | 未标注 |
+| 31 | S2 - SM - R - VID2 | VID2 | S2 | SM | R | 未标注 |
+| 32 | S2 - MD - L - VID2 | VID2 | S2 | MD | L | 未标注 |
+| 33 | S2 - MD - R - VID2 | VID2 | S2 | MD | R | 未标注 |
 
-序号 05 和 06 对应两个独立类型，稳定 ID 分别为 `sample-type-05` 和 `sample-type-06`。图纸原文保留包括 Rx/RX 在内的大小写，缺失的属性保持未知。`NON-RX` 是非处方标记。完整类型在结构迁移时按 CSV 装载，通用 `/dict/drawings/import` 维护辅助参考资料，导入的数据仅用于一般参考和解析。
+每条完整图纸有独立的 ID，例如序号 05 对应 `sample-type-05`。序号 27 至 33 的 VID2 图纸与带结构类别标记的图纸分别登记。清单中的 `S2 - SM - L - VID2` 沿用序号 10。图纸原文保留包括 Rx/RX 在内的大小写，缺失的属性保持未知。`NON-RX` 是非处方标记。结构迁移装载完整类型，通用 `/dict/drawings/import` 维护辅助参考资料，导入的数据仅用于一般参考和解析。
 
 ## 3. 解析约束与示例
 
