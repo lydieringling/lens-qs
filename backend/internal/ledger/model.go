@@ -12,7 +12,6 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/myonku/lens-qs-api/internal/formfields"
 	"github.com/myonku/lens-qs-api/internal/pkg/httpx"
 )
 
@@ -198,10 +197,6 @@ func (c *Content) Validate(kind string) error {
 		c.Changes = []QuantityChange{}
 	}
 	seen := map[int64]bool{}
-	codes := map[string]bool{}
-	for _, d := range formfields.DefectCodes() {
-		codes[d] = true
-	}
 	for i := range c.Lines {
 		l := &c.Lines[i]
 		path := fmt.Sprintf("lines[%d]", i)
@@ -221,18 +216,10 @@ func (c *Content) Validate(kind string) error {
 			l.Defects = map[string]Cells{}
 		}
 		for k, v := range l.Defects {
-			if !codes[k] {
-				return httpx.BadRequest("未知缺陷: " + k)
-			}
 			for _, n := range []*int64{v.Concave, v.Convex, v.Both} {
 				if e := validQuantity(n, path+".defects."+k); e != nil {
 					return e
 				}
-			}
-		}
-		for k := range codes {
-			if _, ok := l.Defects[k]; !ok {
-				l.Defects[k] = Cells{}
 			}
 		}
 	}
@@ -557,38 +544,4 @@ func aggregateCountValues(count int, at func(int) Counts) (Summary, error) {
 	return s, nil
 }
 
-func AggregateDefects(contents []Content) (map[string]map[string]CountUnit, error) {
-	out := map[string]map[string]CountUnit{}
-	for _, code := range formfields.DefectCodes() {
-		out[code] = map[string]CountUnit{}
-		for j, surface := range formfields.Surfaces {
-			unit := CountUnit{}
-			for _, c := range contents {
-				unknown := len(c.Lines) == 0
-				for _, l := range c.Lines {
-					cell := l.Defects[code]
-					n := []*int64{cell.Concave, cell.Convex, cell.Both}[j]
-					if n == nil {
-						unknown = true
-					} else {
-						v, e := Add(unit.KnownSum, *n)
-						if e != nil {
-							return nil, e
-						}
-						unit.KnownSum = v
-					}
-				}
-				if unknown {
-					unit.UnknownCount++
-				}
-			}
-			unit.Complete = unit.UnknownCount == 0
-			if unit.Complete {
-				v := unit.KnownSum
-				unit.Value = &v
-			}
-			out[code][surface] = unit
-		}
-	}
-	return out, nil
-}
+func (c Cells) recorded() bool { return c.Concave != nil || c.Convex != nil || c.Both != nil }

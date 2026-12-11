@@ -122,12 +122,12 @@ func TestPassRateTargetsByInspectionKind(t *testing.T) {
 	g5, g6 := f.group(first.ID, opA, f.token), f.group(second.ID, opA, f.token)
 	gOther := f.group(first.ID, opB, f.token)
 	gSample := f.group(first.ID, opA, f.sampling)
-	f.save(g5.ID, `{"counts":{"total_qty":10,"qualified_qty":9},"lines":[{"seq":1,"defects":{"prick":{"concave":1}}}]}`)
-	f.save(g6.ID, `{"counts":{"total_qty":100,"qualified_qty":80},"lines":[{"seq":1,"defects":{"prick":{"concave":20}}}]}`)
+	f.save(g5.ID, `{"counts":{"total_qty":10,"qualified_qty":9},"lines":[{"seq":1,"defects":{"test-prick":{"concave":1}}}]}`)
+	f.save(g6.ID, `{"counts":{"total_qty":100,"qualified_qty":80},"lines":[{"seq":1,"defects":{"test-prick":{"concave":20}}}]}`)
 	f.save(gOther.ID, `{"counts":{"total_qty":0,"qualified_qty":0}}`)
-	ignored := f.save(g5.ID, `{"counts":{"total_qty":22,"qualified_qty":0},"lines":[{"seq":1,"defects":{"prick":{"concave":22}}}]}`)
+	ignored := f.save(g5.ID, `{"counts":{"total_qty":22,"qualified_qty":0},"lines":[{"seq":1,"defects":{"test-prick":{"concave":22}}}]}`)
 	f.call("POST", "/submissions/"+ignored.Submission.ID+"/cancel", `{"expected_version":1,"reason":"样本取消"}`, 200)
-	f.request("POST", "/api/v2/submissions", fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":40,"qualified_qty":30},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}}`, gSample.ID), f.sampling, "sampled-result", 201)
+	f.request("POST", "/api/v2/submissions", fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":40,"qualified_qty":30},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}}`, gSample.ID), f.sampling, "sampled-result", 201)
 	current := get("NORMAL")
 	weighted := current[combined.ID].Actual
 	if len(current) != 3 || weighted.Count != 2 || weighted.Rate == nil || *weighted.Rate != 80.91 || weighted.Total.Value == nil || *weighted.Total.Value != 110 || weighted.Qualified.Value == nil || *weighted.Qualified.Value != 89 || weighted.Reason != nil {

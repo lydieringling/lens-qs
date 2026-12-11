@@ -87,7 +87,7 @@ func TestG2StatsNullPartitionsAndActions(t *testing.T) {
 	g := f.group(lot.ID, op, f.token)
 	gs := f.group(lot.ID, op, f.sampling)
 	a := f.save(g.ID, `{"counts":{"total_qty":10,"qualified_qty":11}}`)
-	f.save(g.ID, `{"counts":{"total_qty":100,"qualified_qty":90},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	f.save(g.ID, `{"counts":{"total_qty":100,"qualified_qty":90},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	unassigned := f.legacySubmission(f.uid, "a", `{"counts":{"total_qty":999,"qualified_qty":999}}`)
 	var summary struct {
 		Total struct {

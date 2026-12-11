@@ -16,8 +16,8 @@ func TestSubmissionDefectCoverage(t *testing.T) {
 	body := func(group ledger.Group, content string) string {
 		return fmt.Sprintf(`{"operation_group_id":%q,"content":%s}`, group.ID, content)
 	}
-	const insufficient = `{"counts":{"total_qty":10,"qualified_qty":7,"defect_qty":1},"lines":[{"seq":1,"defects":{"prick":{"concave":2,"convex":0,"both":null}}}]}`
-	const enough = `{"counts":{"total_qty":10,"qualified_qty":7},"lines":[{"seq":1,"defects":{"prick":{"concave":2,"both":1}}},{"seq":2,"defects":{"scratch":{"convex":1}}}]}`
+	const insufficient = `{"counts":{"total_qty":10,"qualified_qty":7,"defect_qty":1},"lines":[{"seq":1,"defects":{"test-prick":{"concave":2,"convex":0,"both":null}}}]}`
+	const enough = `{"counts":{"total_qty":10,"qualified_qty":7},"lines":[{"seq":1,"defects":{"test-prick":{"concave":2,"both":1}}},{"seq":2,"defects":{"test-scratch":{"convex":1}}}]}`
 	check := func(r apiResponse, path string, required, recorded float64) {
 		t.Helper()
 		requireReason(t, r, "insufficient_defect_qty")
@@ -57,7 +57,7 @@ func TestMeasurementSkipsSubmissionDefectCoverage(t *testing.T) {
 	path := "/submissions/" + measured.Submission.ID
 	f.call("PATCH", path, `{"expected_version":1,"patch":{"counts":{"qualified_qty":5},"lines":[]}}`, 200)
 	requireReason(t, f.call("PATCH", path, `{"expected_version":2,"patch":{"counts":{"total_qty":21}}}`, 422), "total_qty_exceeds_order_batch_qty")
-	requireReason(t, f.call("PATCH", path, `{"expected_version":2,"patch":{"lines":[{"seq":1,"defects":{"prick":{"concave":-1}}}]}}`, 422), "quantity_out_of_range")
+	requireReason(t, f.call("PATCH", path, `{"expected_version":2,"patch":{"lines":[{"seq":1,"defects":{"test-prick":{"concave":-1}}}]}}`, 422), "quantity_out_of_range")
 
 	f.request("POST", "/api/v2/submissions/batch",
 		fmt.Sprintf(`{"items":[{"operation_group_id":%q,"content":%s}]}`, sampling.ID, content),

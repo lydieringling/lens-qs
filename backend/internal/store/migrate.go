@@ -21,7 +21,7 @@ import (
 	"github.com/myonku/lens-qs-api/migrations"
 )
 
-const LatestSchemaVersion = 18
+const LatestSchemaVersion = 19
 
 // Initialize handles empty databases. The CLI uses Rebuild or Upgrade for
 // older databases, with an inventory fingerprint and verified backup.
@@ -216,6 +216,11 @@ func migrate(ctx context.Context, db *sqlx.DB, driver string, limit int, explici
 				}
 			}
 		}
+		if v == 19 {
+			if err = upgradeDefects(ctx, tx, driver); err != nil {
+				return nil, fmt.Errorf("migration %s: %w", names[v], err)
+			}
+		}
 		if _, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO schema_migrations VALUES(?,?,?)`), v, names[v], nowText()); err != nil {
 			return nil, err
 		}
@@ -231,7 +236,8 @@ func migrate(ctx context.Context, db *sqlx.DB, driver string, limit int, explici
 	}{
 		{7, formfields.LegacySchemaVersion, formfields.LegacyTemplateVersion},
 		{13, formfields.PreviousSchemaVersion, formfields.PreviousTemplateVersion},
-		{14, formfields.CurrentSchemaVersion, formfields.CurrentTemplateVersion},
+		{14, formfields.FixedSchemaVersion, formfields.FixedTemplateVersion},
+		{19, formfields.CurrentSchemaVersion, formfields.CurrentTemplateVersion},
 	} {
 		if limit < catalog.migration || applied[catalog.migration] {
 			continue
@@ -323,6 +329,11 @@ func CheckReady(ctx context.Context, db *sqlx.DB, driver string) error {
 		`SELECT id,seq_no,drawing_no,sample_model,sample_spec,sample_size,sample_side FROM sample_types LIMIT 0`,
 		`SELECT inspection_kind,operation_id,member_key,target_hundredths,version FROM pass_rate_targets LIMIT 0`,
 		`SELECT target_id,sample_type_id FROM pass_rate_target_members LIMIT 0`,
+		`SELECT code,label,sort_no,active,legacy,version FROM defect_items LIMIT 0`,
+		`SELECT operation_id,version FROM operation_defect_configs LIMIT 0`,
+		`SELECT operation_id,defect_code FROM operation_defect_items LIMIT 0`,
+		`SELECT revision_id,defect_code,label FROM revision_defect_items LIMIT 0`,
+		`SELECT revision_id,seq,defect_code,concave,convex,both_faces FROM revision_line_defects LIMIT 0`,
 	} {
 		rows, e := db.QueryxContext(ctx, query)
 		if e != nil {
@@ -348,7 +359,7 @@ func CheckReady(ctx context.Context, db *sqlx.DB, driver string) error {
 		return fmt.Errorf("incompatible revision line shape")
 	}
 	lineRows.Close()
-	for _, version := range []string{formfields.LegacySchemaVersion, formfields.PreviousSchemaVersion, formfields.CurrentSchemaVersion} {
+	for _, version := range []string{formfields.LegacySchemaVersion, formfields.PreviousSchemaVersion, formfields.FixedSchemaVersion, formfields.CurrentSchemaVersion} {
 		catalog, e := ReadCatalog(ctx, db, version)
 		if e != nil {
 			return e

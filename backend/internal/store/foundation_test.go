@@ -67,7 +67,7 @@ func TestG1EmptyAndLegacyPreservation(t *testing.T) {
 	}
 	empty, emptyDriver := FixtureDB(t, true)
 	var schemas []string
-	if e = empty.Select(&schemas, `SELECT definition FROM field_schemas`); e != nil || len(schemas) != 3 {
+	if e = empty.Select(&schemas, `SELECT definition FROM field_schemas`); e != nil || len(schemas) != 4 {
 		t.Fatal(e)
 	}
 	if e = CheckReady(ctx, empty, emptyDriver); e != nil {
@@ -305,7 +305,7 @@ func TestG1EmptyAndLegacyHaveIdenticalSchema(t *testing.T) {
 			t.Fatal("unit seed differs", e)
 		}
 		var versions []string
-		if e = db.Select(&versions, `SELECT version FROM field_schemas ORDER BY version`); e != nil || strings.Join(versions, ",") != "2,3,4" {
+		if e = db.Select(&versions, `SELECT version FROM field_schemas ORDER BY version`); e != nil || strings.Join(versions, ",") != "2,3,4,5" {
 			t.Fatal(e)
 		}
 	}

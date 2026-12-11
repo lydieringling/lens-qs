@@ -573,7 +573,7 @@ func (h HTTP) audit(c *gin.Context) {
 		httpx.Fail(c, e)
 		return
 	}
-	entities := map[string]bool{"form_registration": true, "order_batch": true, "product_lot": true, "operation_group": true, "submission": true, "pass_rate_target": true, "person_candidate": true, "user": true, "dict_item": true, "sample_cache": true, "auth": true}
+	entities := map[string]bool{"form_registration": true, "order_batch": true, "product_lot": true, "operation_group": true, "submission": true, "pass_rate_target": true, "person_candidate": true, "defect_item": true, "operation_defects": true, "user": true, "dict_item": true, "sample_cache": true, "auth": true}
 	if c.Request.URL.Query().Has("entity") && !entities[c.Query("entity")] {
 		httpx.Fail(c, httpx.BadRequest("非法 entity"))
 		return

@@ -117,7 +117,7 @@ quantity 最大9007199254740991，单值和聚合必须精确；聚合超出该�
 | ProductLot     | order_batch_id,form_registration_id,order_batch_no,order_batch_qty,version,created_by,created_at 和表单的表单号及共享样品资料 |
 | OperationGroup | id,product_lot_id,operation_id,operation_code,operation_label,inspection_kind,template_version,reporting_state,close_kind?,version,created_by,created_at |
 | Submission     | id,operation_group_id,batch_no,batch_no_source,inspection_kind,state,version,current_revision_id,created_by,created_at,last_saved_by,last_saved_at,cancelled_by,cancelled_at,cancel_reason |
-| Revision       | id,submission_id,revision_no,base_revision_id,template_version,content_schema_version,content,saved_by,saved_actor_name,saved_at,reason                                          |
+| Revision       | id,submission_id,revision_no,base_revision_id,template_version,content_schema_version,content,defect_labels,saved_by,saved_actor_name,saved_at,reason                            |
 
 User 返回兼容字段 `operation_id`、已分配工序列表 `operation_ids` 和布尔字段 `is_read_only`。登录、`/auth/me` 和用户管理接口均返回这些字段。`is_read_only` 为 `false` 时，普通账户按 `operation_ids` 获得填报权限，管理员可跨工序填报。employee_no/department 可空；account_type=NORMAL/SAMPLING，status=active/disabled。密码、密码哈希、token 哈希不返回。department 是用户部门，不能放“片”的计量单位ID。
 
@@ -152,7 +152,7 @@ derived.line_totals固定含total_qty/qualified_qty/defect_qty。每项为 `{val
 
 derived.count_differences同样固定含三项键，每项 `{header_value,line_value,difference,comparable}`。只有表头该项非null且行合计完整时comparable=true，difference=header_value-line_value；否则comparable=false、difference=null，已知的header_value/line_value仍各自保留。可比且difference非零时返回line_counts_differ警告，保存和表头统计值保持不变。
 
-lines[].seq必须正整数，版本内唯一；重复422 duplicate_line_seq。完整缺陷编码与顺序见[字段目录](fields.md#5-缺陷编码与顺序)，例如 `{"prick":{"concave":2,"convex":0,"both":null}}`。
+`lines[].seq` 必须为版本内唯一的正安全整数，重复返回 422 `duplicate_line_seq`。缺陷键使用该工序已启用的 `code`，数量格为 `concave`、`convex`、`both`。更正允许修改同一明细行已保存的停用或取消分配的缺陷。新增该类编码返回 422 `defect_not_assigned`，附缺陷编码、工序 ID 和路径。响应在修订的 `defect_labels` 提供当时适用的编码与名称映射，有缺陷目录信息时返回该字段。
 
 数量变化kind=LOSS/ADJUSTMENT/OTHER，direction=DECREASE/INCREASE/UNKNOWN；LOSS只能DECREASE且SAMPLING禁止LOSS。quantity可null，reason非空白必填；日期互斥，可均未知。修订数组完整替换，服务端生成条目id，只属于该版本。响应中的quantity_changes每项额外含只读id；它来自该版本的存储条目，不是可编辑内容，不写入content_json或改变已保存schema定义。请求携带id按未知字段400拒绝，原键重试保留原条目id。
 
@@ -184,6 +184,8 @@ issues元素为 `{code,severity,path,message}`，severity固定warning。资料�
 ### 2.5 详情结果 Detail
 
 所有单据详情与保存成功 data 均含 `submission`、`current_revision`、`derived` 和 `issues`。已归组的详情还含订单批次对象 `product_lot`。单据 GET 列表和详情提供当前 `operation_group` 摘要，并以当前登记投影样品字段。`current_revision.id` 指向实际保存的内容版本。历史工序组中的详情使用对应时点的登记。
+
+以下示例展示字段结构 `4` 保存的历史修订。
 
 ```json
 {
@@ -450,11 +452,26 @@ Drawing为 `{id,seq_no,drawing_no,project_code,model_code,spec_code,size_code,si
 
 ## 5. 字段目录与模板
 
-`GET /form-fields` 默认返回字段结构 `4`。传 `schema_version=2` 或 `3` 查询相应历史字段。200 data 为 `{schema_version,fields,surfaces,defect_categories}`，fields 每项为 `{path,label,type,nullable,read_only,order}`。当前目录将 `batch_no` 和 `batch_no_source` 标记为只读，历史结构保留 `scope` 定义。数组用 `lines[].defects.prick.concave` 等字段路径。
+`GET /form-fields` 默认返回字段结构 `5`。传 `schema_version=2`、`3` 或 `4` 查询相应历史字段。200 data 为 `{schema_version,fields,surfaces,defect_categories}`，fields 每项为 `{path,label,type,nullable,read_only,order}`。结构 `4` 和 `5` 将 `batch_no` 和 `batch_no_source` 标记为只读。结构 `2` 和 `3` 保留 `scope` 定义。
 
-surfaces为`{code,label}`数组，固定按concave/convex/both排列，中文名为凹面/凸面/双面；defect_categories 为 37 项 code/label/order，字段结构 `2` 为 35 项，order从1开始，顺序见字段目录。工序字段是身份引用，pass_rate是只读计算值，不能统称117个可写字段。
+`surfaces` 为 `{code,label}` 数组，固定按 `concave`、`convex`、`both` 排列。结构 `5` 用 `lines[].defects.*.concave` 等路径声明动态缺陷键，`defect_categories` 返回空数组。结构 `2` 的固定目录为 35 项，结构 `3` 和 `4` 为 37 项。 [历史字段目录](fields.md#5-缺陷编码与顺序)
 
-`GET /form-templates` 返回 `{items,total}`，每项为 `{operation_id,operation_code,operation_label,template_version,schema_version,layout}`，列出启用工序。`GET /form-templates/{operation_id}` 返回单项，工序不存在返回 404。默认模板为 `general-3`，旧版可通过 `template_version=general-1` 或 `general-2` 读取。正常检验与抽检共用布局，各修订按自身版本解释。
+`GET /form-templates` 返回 `{items,total}`，每项为 `{operation_id,operation_code,operation_label,template_version,schema_version,layout}`，列出启用工序。`GET /form-templates/{operation_id}` 返回单项，工序不存在返回 404。默认模板为 `general-4`，旧版可通过 `template_version=general-1`、`general-2` 或 `general-3` 读取。正常检验与抽检共用布局，各修订按自身版本解释。
+
+### 5.1 全局缺陷项与工序分配
+
+两个 GET 接口允许所有登录账号查询。维护接口仅启用且非只读的管理员可调用，要求 `X-Idempotency-Key`。修改及删除使用 `expected_version`，版本冲突返回 409 `version_conflict`。写入可传 `reason`，审计实体为 `defect_item` 与 `operation_defects`。
+
+| 接口 | 请求与响应 |
+| --- | --- |
+| `GET /defect-items` | 返回 `{items,total}`。条目为 `{code,label,sort_no,active,legacy,version}`。默认包含启用和停用的自定义项。加 `include_legacy=true` 同时返回历史项。 |
+| `POST /defect-items` | 正文为 `{label,reason?}`。201 返回启用的新项及稳定编码。名称去掉首尾空白，在自定义项中唯一。 |
+| `PATCH /defect-items/{code}` | 正文包含 `{expected_version,label?,active?,reason?}`。名称及启用状态至少指定一项。200 返回更新项。停用项目从有效工序配置中退出，已保存的分配保留。 |
+| `DELETE /defect-items/{code}` | 正文为 `{expected_version,reason?}`。未被修订引用的自定义项可删除，相关分配在同一事务移除，受影响工序版本推进。200 返回删除前的项目。已引用的项目返回 409 `defect_item_in_use`，可改为停用。 |
+| `GET /inspection-operations/{operation_id}/defect-items` | 返回 `{operation_id,version,defect_codes,items}`。`defect_codes` 为完整分配，`items` 为当前启用且已分配的项目。初始版本为 1 且分配为空。 |
+| `PUT /inspection-operations/{operation_id}/defect-items` | 正文为 `{expected_version,defect_codes,reason?}`。完整替换工序分配，可用空数组清空。只有启用的自定义项可新加入，已分配的停用项可保留或移除。200 返回更新后的工序配置。 |
+
+旧版缺陷项仅用于历史，维护请求返回 409 `legacy_defect_item`，尝试分配返回 422 `invalid_defect_assignment`。缺陷配置按工序生效，两种检验类型共用。
 
 ## 6. 表单、订单批次与工序组
 
@@ -489,6 +506,12 @@ surfaces为`{code,label}`数组，固定按concave/convex/both排列，中文名
 登记的 `inspection_status.normal_state=CLOSED` 或下属没有有效单据时允许归档。没有有效单据包括完全没有填报和全部作废，检查覆盖正常检验与抽检。表单的完成判定包含配额闭合及全部批次正常检验结束。条件不满足时返回 409 `registration_not_archivable`，附登记 ID 和 `active_submission_count`。版本冲突返回 409 `version_conflict`。归档后，登记及下属填报写操作返回 409 `form_registration_archived` 或 `order_batch_archived`。相同幂等键重试回放原响应。
 
 登记列表和批次候选默认隐藏归档项，列表传 `include_archived=true` 可同时查阅。未归档记录的 `archived_at` 为 null。详情、单据、统计、导出及历史报告继续可查。归档保留配额占用和编号，已保存的有效单据仍按原状态参与统计。
+
+启用且非只读的管理员可调用 `POST /form-registrations/{id}/unarchive` 或 `POST /order-batches/{id}/unarchive` 撤销归档。请求同样使用 `{expected_version,reason}` 和 `X-Idempotency-Key`。成功返回 200 及相应登记，`archived_at` 清为 null，版本加一，并记录 `unarchive` 审计。相同幂等键重试回放原响应。
+
+撤销表单归档时，同一事务恢复当次随表单归档的批次，各恢复批次版本加一。此前单独归档的批次须另行恢复。所属表单仍归档时，单独恢复批次返回 409 `form_registration_archived`。未归档的目标返回 409 `form_registration_not_archived` 或 `order_batch_not_archived`。版本冲突返回 409 `version_conflict`。缺少表单原归档事务记录时返回 409 `form_registration_archive_history_missing`。
+
+恢复后的登记重新进入默认候选，并按现有权限及检验规则接受写入。恢复保留已占用的配额、原编号、工序组状态及检验单据。
 
 ### 6.2 GET/POST /product-lots/{id}/operation-groups
 
@@ -635,7 +658,7 @@ data除分页字段外含unknown_day_count，指满足其他非时间条件但�
 
 三级表头仅首列不同，依次为“表单号”“订单批次号”“填报批次”，编号按文本写入。其余列依次为样品型号、检验时间、检验总数、合格品、不合格品、各不良项目、检验类型、批次号来源和备注。填报明细中检验类型为“正常检验”或“抽检”，批次号来源为“自动”或“历史”，备注取当前版本的 `content.remark`。汇总行的这三列留空。表头和汇总行分别使用旧版绿色与浅绿色底色，填报明细行无底色，内容居中。
 
-样品型号取表单登记的完整图纸原文，单据明细缺失时取单据的样品原文。检验时间按单据录入精度显示，日期为 `YYYY-MM-DD`，时点为 UTC 秒精度，未录入时留空，汇总行填 `-`。检验总数、合格品、不合格品取单据表头计数，缺失时留空。37 个不良项目各占一列，包含 `CNC缺陷` 和 `DMC`。每列合计凹面、凸面和双面已录入的数量，未知留空，明确填入的零显示为 0。表单汇总、批次汇总和明细均使用本次导出的单据，当前页导出时只统计该页的数据。
+样品型号取表单登记的完整图纸原文，单据明细缺失时取单据的样品原文。检验时间按单据录入精度显示，日期为 `YYYY-MM-DD`，时点为 UTC 秒精度，未录入时留空，汇总行填 `-`。检验总数、合格品、不合格品取单据表头计数，缺失时留空。当前启用项和本次单据曾录入数量的停用项各占一列。每列合计凹面、凸面和双面已录入的数量，未录入留空，明确填入的零显示为 0。表单汇总、批次汇总和明细均使用本次导出的单据，当前页导出时只统计该页的数据。
 
 ### 7.8 历史与差异
 
@@ -683,9 +706,9 @@ ALL强制将inspection_kind加入group_by，total改为totals（分别含NORMAL�
 
 ### 8.4 GET /stats/defects
 
-使用8.1范围筛选，无group_by/分页；返回 `{defects,as_of,through_event_id,included_revision_ids,unknown_day_count,notes}`。defects 为全部 37 项，每项 `{code,label,surfaces}`，surfaces按concave/convex/both各返回AggregateNumber。没有填写的格子保留unknown，不能默认为0。
+使用 8.1 范围筛选，无分组和分页。返回 `{defects,as_of,through_event_id,included_revision_ids,unknown_day_count,notes}`。每项为 `{code,label,applicable_count,surfaces}`，按稳定编码汇总，`label` 使用当前目录名称。结果包含启用项及选中修订曾适用的停用项。`surfaces` 按 `concave`、`convex`、`both` 各返回 AggregateNumber。
 
-先在每单选定版合并多行，再跨单：单内任一行该格未知或无行则本单该格unknown_count贡献1，known_sum保留已填部分。合计代表缺陷镜片计次，不输出唯一不良件数。ALL返回partitions数组，每项带inspection_kind及上述独立数据，不给跨类型合计。
+先在每单选定版合并多行，再跨单。适用缺陷项的任一行格未知或无明细时，该单为该表面的 `unknown_count` 贡献 1。`known_sum` 保留已填部分。不适用的单据不计入 `applicable_count` 或未知数。`applicable_count=0` 时 `value=null`，`complete=false`。合计代表缺陷镜片计次。`ALL` 返回 `partitions` 数组，逐检验类型计算。
 
 ### 8.5 GET /stats/quantity-changes
 

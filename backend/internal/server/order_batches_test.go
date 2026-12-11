@@ -60,13 +60,13 @@ func TestOrderBatchAllocationAndHistoricalTrace(t *testing.T) {
 	checkAllocation(1000, 500, 500, "OPEN")
 	opA, opB := f.op("A"), f.op("B")
 	groupA1 := f.group(first.ID, opA, f.token)
-	firstSplit := f.save(groupA1.ID, `{"counts":{"total_qty":300,"qualified_qty":280},"lines":[{"seq":1,"defects":{"prick":{"concave":20}}}]}`)
+	firstSplit := f.save(groupA1.ID, `{"counts":{"total_qty":300,"qualified_qty":280},"lines":[{"seq":1,"defects":{"test-prick":{"concave":20}}}]}`)
 	saveAttempt := func(group string, qty int, status int) apiResponse {
 		t.Helper()
 		return f.call("POST", "/submissions", fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":%d}}}`, group, qty), status)
 	}
 	requireReason(t, saveAttempt(groupA1.ID, 201, 422), "total_qty_exceeds_order_batch_qty")
-	secondSplit := f.save(groupA1.ID, `{"counts":{"total_qty":200,"qualified_qty":190},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	secondSplit := f.save(groupA1.ID, `{"counts":{"total_qty":200,"qualified_qty":190},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	if *firstSplit.Submission.BatchNo != "1" || *secondSplit.Submission.BatchNo != "2" {
 		t.Fatal("unexpected split numbering", firstSplit.Submission, secondSplit.Submission)
 	}
@@ -106,13 +106,13 @@ func TestOrderBatchAllocationAndHistoricalTrace(t *testing.T) {
 
 	groupA2 := f.group(second.ID, opA, f.token)
 	groupB2 := f.group(second.ID, opB, f.token)
-	d := f.save(groupA2.ID, `{"counts":{"total_qty":70,"qualified_qty":60},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	d := f.save(groupA2.ID, `{"counts":{"total_qty":70,"qualified_qty":60},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	if *d.Submission.BatchNo != "1" {
 		t.Fatal("inspection split numbering leaked across orders", d.Submission)
 	}
 	requireReason(t, saveAttempt(groupB2.ID, 61, 422), "total_qty_exceeds_previous_operation_qualified_qty")
 	sampling := f.group(second.ID, opA, f.sampling)
-	samplingBody := fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":700,"qualified_qty":690},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}}`, sampling.ID)
+	samplingBody := fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":700,"qualified_qty":690},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}}`, sampling.ID)
 	var sampled ledger.Detail
 	decode(t, f.request("POST", "/api/v2/submissions", samplingBody, f.sampling, "order-sampling", 201).Data, &sampled)
 	if *sampled.Submission.BatchNo != "1" {

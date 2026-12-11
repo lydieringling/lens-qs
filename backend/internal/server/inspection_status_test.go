@@ -28,7 +28,7 @@ func TestCurrentInspectionStatus(t *testing.T) {
 	f.call("GET", "/order-batches/unknown"+includeStatus, "", 404)
 
 	normalA := f.group(first.ID, opA, f.token)
-	closedA := f.save(normalA.ID, `{"counts":{"total_qty":100,"qualified_qty":90},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	closedA := f.save(normalA.ID, `{"counts":{"total_qty":100,"qualified_qty":90},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	var page httpx.Page[ledger.ProductLot]
 	decode(t, f.call("GET", "/order-batches?include_status=true&form_registration_id="+form.ID, "", 200).Data, &page)
 	if page.Total != 2 || len(page.Items) != 2 {
@@ -56,7 +56,7 @@ func TestCurrentInspectionStatus(t *testing.T) {
 		}
 	}
 	normalB := f.group(first.ID, opB, f.token)
-	f.save(normalB.ID, `{"counts":{"total_qty":90,"qualified_qty":89},"lines":[{"seq":1,"defects":{"prick":{"concave":1}}}]}`)
+	f.save(normalB.ID, `{"counts":{"total_qty":90,"qualified_qty":89},"lines":[{"seq":1,"defects":{"test-prick":{"concave":1}}}]}`)
 	sampling := f.group(second.ID, opA, f.sampling)
 	f.request("POST", "/api/v2/submissions", fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":200}}}`, sampling.ID), f.sampling, "status-sampling", 201)
 	var lot ledger.ProductLot
@@ -96,9 +96,9 @@ func TestCurrentInspectionStatus(t *testing.T) {
 	if step := lot.InspectionStatus.Operations[0]; step.PendingTotalCount != 1 || step.RecordedQty != 0 || step.ReportingState != "OPEN" {
 		t.Fatal("missing total handling", step)
 	}
-	f.call("PATCH", "/submissions/"+pending.Submission.ID, `{"expected_version":1,"patch":{"counts":{"total_qty":50,"qualified_qty":45},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}}`, 200)
+	f.call("PATCH", "/submissions/"+pending.Submission.ID, `{"expected_version":1,"patch":{"counts":{"total_qty":50,"qualified_qty":45},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}}`, 200)
 	nextB := f.group(second.ID, opB, f.token)
-	last := f.save(nextB.ID, `{"counts":{"total_qty":45,"qualified_qty":44},"lines":[{"seq":1,"defects":{"prick":{"concave":1}}}]}`)
+	last := f.save(nextB.ID, `{"counts":{"total_qty":45,"qualified_qty":44},"lines":[{"seq":1,"defects":{"test-prick":{"concave":1}}}]}`)
 	decode(t, f.call("GET", formPath+includeStatus, "", 200).Data, &formDetail)
 	if status := formDetail.InspectionStatus; status.NormalState != "CLOSED" || status.ClosedBatchCount != 2 {
 		t.Fatal("form should be closed after both normal routes finish", status)

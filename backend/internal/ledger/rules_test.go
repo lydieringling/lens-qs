@@ -22,7 +22,7 @@ func TestG1ContentRules(t *testing.T) {
 		{`{"declared_counts":{}}`, "NORMAL", false}, {`{"paper_inspected_raw":"yesterday"}`, "NORMAL", false}, {`{"pass_rate":96}`, "NORMAL", false},
 		{`{"paper_unit_text":"一厂"}`, "NORMAL", false}, {`{"paper_unit_text":"片 "}`, "NORMAL", false}, {`{"paper_unit_id":"missing"}`, "NORMAL", false}, {`{"paper_unit_id":"unit-piece"}`, "NORMAL", true},
 		{`{"counts":{"total_qty":-1}}`, "NORMAL", false}, {`{"counts":{"total_qty":9007199254740992}}`, "NORMAL", false}, {`{"counts":{"total_qty":1.0}}`, "NORMAL", false},
-		{`{"counts":{"total_qty":null,"total_qty":0}}`, "NORMAL", false}, {`{"lines":[{"seq":1},{"seq":1}]}`, "NORMAL", false}, {`{"lines":[{"seq":1,"defects":{"unknown":{"both":0}}}]}`, "NORMAL", false},
+		{`{"counts":{"total_qty":null,"total_qty":0}}`, "NORMAL", false}, {`{"lines":[{"seq":1},{"seq":1}]}`, "NORMAL", false}, {`{"lines":[{"seq":1,"defects":{"custom":{"both":-1}}}]}`, "NORMAL", false},
 		{`{"paper_inspected_date":"2025-02-29"}`, "NORMAL", false}, {`{"paper_inspected_date":"2024-02-29"}`, "NORMAL", true}, {`{"paper_inspected_at":"2026-11-04T16:30:00Z"}`, "NORMAL", true}, {`{"paper_inspected_at":"2026-11-05T00:00:00.1Z"}`, "NORMAL", false}, {`{"paper_inspected_at":"2026-11-05T00:00:00+24:00"}`, "NORMAL", false},
 		{`{"quantity_changes":[{"kind":"LOSS","direction":"DECREASE","quantity":null,"reason":"只写原因"}]}`, "NORMAL", true}, {`{"quantity_changes":[{"kind":"LOSS","direction":"DECREASE","reason":"原因"}]}`, "SAMPLING", false},
 	} {
@@ -48,9 +48,9 @@ func TestG1ContentRules(t *testing.T) {
 	if e != nil || strings.Join(d.Missing, ",") != "operation_id,paper_unit,paper_inspector,sample_raw,lines" || d.LineTotals["total_qty"].Value != nil {
 		t.Fatal(d, e)
 	}
-	full, e := Merge(EmptyContent(), []byte(`{"lines":[{"seq":1,"defects":{"prick":{"concave":0}}}]}`), "NORMAL")
-	if e != nil || len(full.Lines[0].Defects) != 37 || full.Lines[0].Defects["prick"].Concave == nil || full.Lines[0].Defects["scratch"].Both != nil {
-		t.Fatal("111 unknown cells", e)
+	full, e := Merge(EmptyContent(), []byte(`{"lines":[{"seq":1,"defects":{"custom":{"concave":0}}}]}`), "NORMAL")
+	if e != nil || len(full.Lines[0].Defects) != 1 || full.Lines[0].Defects["custom"].Concave == nil || full.Lines[0].Defects["custom"].Both != nil {
+		t.Fatal("zero and unknown defect values differ", e)
 	}
 }
 func TestG1CountsComparabilityAndOverflow(t *testing.T) {
@@ -114,16 +114,7 @@ func TestPassRateRoundsExactHalfUp(t *testing.T) {
 	}
 }
 
-func TestG1DefectUnknownIsPerSubmission(t *testing.T) {
-	contents := []Content{{Lines: []Line{{Seq: 1, Defects: map[string]Cells{"prick": {Concave: ptr(int64(2))}}}, {Seq: 2, Defects: map[string]Cells{"prick": {Concave: nil}}}}}, {Lines: []Line{}}}
-	out, e := AggregateDefects(contents)
-	if e != nil {
-		t.Fatal(e)
-	}
-	u := out["prick"]["concave"]
-	if u.KnownSum != 2 || u.UnknownCount != 2 || u.Value != nil || u.Complete {
-		t.Fatal(u)
-	}
+func TestG1EmptyCounts(t *testing.T) {
 	empty, e := AggregateCounts(nil)
 	if e != nil || !empty.Total.Complete || empty.Total.Value == nil || *empty.Total.Value != 0 {
 		t.Fatal(empty, e)

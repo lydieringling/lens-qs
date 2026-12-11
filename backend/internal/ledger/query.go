@@ -285,6 +285,9 @@ func details(ctx context.Context, q store.Reader, subs []Submission, at time.Tim
 	if e = attachChangeIDs(ctx, q, decoded); e != nil {
 		return nil, e
 	}
+	if e = attachDefectLabels(ctx, q, decoded); e != nil {
+		return nil, e
+	}
 	for _, rev := range decoded {
 		versions[rev.ID] = rev
 	}

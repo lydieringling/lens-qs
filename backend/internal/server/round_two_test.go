@@ -32,10 +32,10 @@ func TestSubmissionExportAndShift(t *testing.T) {
 	opA, opB := f.op("A"), f.op("DMC+CNC+LOGO")
 	a := f.group(lot.ID, opA, f.token)
 	b := f.group(lot.ID, opB, f.token)
-	saved := f.save(a.ID, `{"shift":"  夜班 / 特别  ","remark":"旧单据备注","paper_inspected_date":"2026-11-05","counts":{"total_qty":10,"qualified_qty":7,"defect_qty":3},"lines":[{"seq":1,"remark":"明细备注","defects":{"prick":{"concave":2,"convex":1},"scratch":{"convex":0}}},{"seq":2,"defects":{"prick":{"both":1}}}]}`)
-	f.save(a.ID, `{"paper_inspected_at":"2026-11-06T09:30:00+08:00","counts":{"total_qty":15,"qualified_qty":8,"defect_qty":7},"lines":[{"seq":1,"defects":{"prick":{"convex":5},"scratch":{"both":2}}}]}`)
-	combined := f.save(b.ID, `{"counts":{"total_qty":9},"lines":[{"seq":1,"defects":{"cnc_defect":{"concave":2,"convex":0,"both":3},"dmc":{"both":0}}}]}`)
-	if combined.Revision.Schema != formfields.CurrentSchemaVersion || *combined.Revision.Content.Lines[0].Defects["cnc_defect"].Both != 3 {
+	saved := f.save(a.ID, `{"shift":"  夜班 / 特别  ","remark":"旧单据备注","paper_inspected_date":"2026-11-05","counts":{"total_qty":10,"qualified_qty":7,"defect_qty":3},"lines":[{"seq":1,"remark":"明细备注","defects":{"test-prick":{"concave":2,"convex":1},"test-scratch":{"convex":0}}},{"seq":2,"defects":{"test-prick":{"both":1}}}]}`)
+	f.save(a.ID, `{"paper_inspected_at":"2026-11-06T09:30:00+08:00","counts":{"total_qty":15,"qualified_qty":8,"defect_qty":7},"lines":[{"seq":1,"defects":{"test-prick":{"convex":5},"test-scratch":{"both":2}}}]}`)
+	combined := f.save(b.ID, `{"counts":{"total_qty":9},"lines":[{"seq":1,"defects":{"test-cnc":{"concave":2,"convex":0,"both":3},"test-dmc":{"both":0}}}]}`)
+	if combined.Revision.Schema != formfields.CurrentSchemaVersion || *combined.Revision.Content.Lines[0].Defects["test-cnc"].Both != 3 {
 		t.Fatal("new defect surfaces were not saved", combined.Revision)
 	}
 	var current ledger.Detail
@@ -75,11 +75,7 @@ func TestSubmissionExportAndShift(t *testing.T) {
 			t.Fatalf("%s!%s: got %q, want %q (%v)", sheet, cell, got, want, err)
 		}
 	}
-	wantHeaders := []string{"表单号", "样品型号", "检验时间", "检验总数", "合格品", "不合格品"}
-	for _, defect := range formfields.DefectGroups {
-		wantHeaders = append(wantHeaders, defect.Label)
-	}
-	wantHeaders = append(wantHeaders, "检验类型", "批次号来源", "备注")
+	wantHeaders := []string{"表单号", "样品型号", "检验时间", "检验总数", "合格品", "不合格品", "点伤", "划伤", "CNC缺陷", "DMC", "检验类型", "批次号来源", "备注"}
 	remarkCol, err := excelize.ColumnNumberToName(len(wantHeaders))
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +146,7 @@ func TestSubmissionExportAndShift(t *testing.T) {
 	}
 	var defects struct{ Defects []ledger.DefectResult }
 	decode(t, f.call("GET", "/stats/defects?operation_id="+b.OperationID, "", 200).Data, &defects)
-	if len(defects.Defects) != 37 || defects.Defects[35].Surfaces["concave"].KnownSum != 2 || defects.Defects[35].Surfaces["both"].KnownSum != 3 || defects.Defects[36].Surfaces["concave"].UnknownCount != 1 {
+	if len(defects.Defects) != 4 || defects.Defects[2].Surfaces["concave"].KnownSum != 2 || defects.Defects[2].Surfaces["both"].KnownSum != 3 || defects.Defects[3].Surfaces["concave"].UnknownCount != 1 {
 		t.Fatal("new defects did not aggregate by surface", defects.Defects)
 	}
 	pagedQuery := "operation_id=" + a.OperationID + "&page=2&page_size=1"
@@ -265,6 +261,7 @@ type apiFixture struct {
 	r                    http.Handler
 	token, sampling, uid string
 	n                    int
+	testDefects          bool
 }
 type apiResponse struct {
 	Replay  bool            `json:"-"`
@@ -275,6 +272,11 @@ type apiResponse struct {
 }
 
 func newAPI(t *testing.T) *apiFixture {
+	t.Helper()
+	return newAPIWithDefects(t, true)
+}
+
+func newAPIWithDefects(t *testing.T, testDefects bool) *apiFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db, driver := store.FixtureDB(t, true)
@@ -288,7 +290,13 @@ func newAPI(t *testing.T) *apiFixture {
 		t.Fatal(e)
 	}
 	svc := auth.NewService(db, us, auth.Config{SessionTTL: time.Hour, SessionIdleTTL: time.Hour}, driver)
-	f := &apiFixture{t: t, db: db, uid: u.ID}
+	f := &apiFixture{t: t, db: db, uid: u.ID, testDefects: testDefects}
+	if testDefects {
+		if _, err := db.Exec(`INSERT INTO defect_items(code,label,sort_no,active,legacy,version) VALUES
+			('test-prick','点伤',38,1,0,1),('test-scratch','划伤',39,1,0,1),('test-cnc','CNC缺陷',40,1,0,1),('test-dmc','DMC',41,1,0,1)`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.r = Build(Deps{Cfg: &config.Config{CookieName: "sid", CORSOrigins: []string{"https://allowed.example"}}, Auth: svc, UserStore: us, Dict: dictionary.NewStore(db, driver)})
 	for _, name := range []string{"normal", "sampling"} {
 		var result struct {
@@ -408,6 +416,15 @@ func TestUserOperationPermissions(t *testing.T) {
 func (f *apiFixture) op(code string) string {
 	var d dictionary.Item
 	decode(f.t, f.call("POST", "/dict/items", fmt.Sprintf(`{"category":"inspection_operation","code":%q,"label":%q}`, code, "工序"+code), 200).Data, &d)
+	if f.testDefects {
+		if _, err := f.db.Exec(f.db.Rebind(`INSERT INTO operation_defect_configs(operation_id,version) VALUES(?,2) ON CONFLICT(operation_id) DO NOTHING`), d.ID); err != nil {
+			f.t.Fatal(err)
+		}
+		if _, err := f.db.Exec(f.db.Rebind(`INSERT INTO operation_defect_items(operation_id,defect_code) SELECT ?,code FROM defect_items
+			WHERE code IN ('test-prick','test-scratch','test-cnc','test-dmc') ON CONFLICT(operation_id,defect_code) DO NOTHING`), d.ID); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 	return d.ID
 }
 func (f *apiFixture) group(lot, op, token string) ledger.Group {
@@ -422,7 +439,7 @@ func (f *apiFixture) save(group, content string) ledger.Detail {
 	return d
 }
 
-const record = `{"paper_unit_text":"片","sample_raw":"  原文  ","sample_project":"M2","paper_inspector":"纸面甲","paper_submitter":"送检甲","paper_machine_operator":"操机甲","paper_handover_by":"交接甲","paper_inspected_date":"2026-11-05","machine_no":"M01","counts":{"total_qty":100,"qualified_qty":96,"defect_qty":4},"lines":[{"seq":1,"total_qty":90,"qualified_qty":85,"defect_qty":5,"defects":{"prick":{"concave":2},"scratch":{"concave":2}}}],"quantity_changes":[{"kind":"LOSS","direction":"DECREASE","quantity":null,"reason":"待核对"} ]}`
+const record = `{"paper_unit_text":"片","sample_raw":"  原文  ","sample_project":"M2","paper_inspector":"纸面甲","paper_submitter":"送检甲","paper_machine_operator":"操机甲","paper_handover_by":"交接甲","paper_inspected_date":"2026-11-05","machine_no":"M01","counts":{"total_qty":100,"qualified_qty":96,"defect_qty":4},"lines":[{"seq":1,"total_qty":90,"qualified_qty":85,"defect_qty":5,"defects":{"test-prick":{"concave":2},"test-scratch":{"concave":2}}}],"quantity_changes":[{"kind":"LOSS","direction":"DECREASE","quantity":null,"reason":"待核对"} ]}`
 
 func TestG2WriteLifecycleAndContracts(t *testing.T) {
 	f := newAPI(t)
@@ -552,7 +569,7 @@ func TestG2QueriesStatisticsAndHistory(t *testing.T) {
 		} `json:"defects"`
 	}
 	decode(t, f.call("GET", "/stats/defects", "", 200).Data, &defects)
-	if len(defects.Defects) != 37 || defects.Defects[0].Surfaces["concave"].Known != 2 || defects.Defects[0].Surfaces["concave"].Unknown != 1 {
+	if len(defects.Defects) != 4 || defects.Defects[0].Surfaces["concave"].Known != 2 || defects.Defects[0].Surfaces["concave"].Unknown != 1 {
 		t.Fatal(defects)
 	}
 	var changes struct {
@@ -582,7 +599,7 @@ func TestG2QueriesStatisticsAndHistory(t *testing.T) {
 	decode(t, f.call("GET", "/reports/product-lots/"+lot.ID, "", 200).Data, &snapshot)
 	cutoff := fmt.Sprintf("?as_of=%s&through_event_id=%d", url.QueryEscape(snapshot.AsOf), snapshot.Through)
 	original := f.call("GET", "/reports/product-lots/"+lot.ID+cutoff, "", 200)
-	f.call("PATCH", "/submissions/"+d.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":80},"lines":[{"seq":1,"defects":{"prick":{"concave":20}}}]}}`, 200)
+	f.call("PATCH", "/submissions/"+d.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":80},"lines":[{"seq":1,"defects":{"test-prick":{"concave":20}}}]}}`, 200)
 	f.call("POST", "/submissions/"+unknown.Submission.ID+"/cancel", `{"expected_version":1,"reason":"录错"}`, 200)
 	if string(f.call("GET", "/reports/product-lots/"+lot.ID+cutoff, "", 200).Data) != string(original.Data) {
 		t.Fatal("past report changed")

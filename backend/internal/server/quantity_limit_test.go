@@ -35,8 +35,8 @@ func TestPreviousOperationQuantityLimit(t *testing.T) {
 
 	requireReason(t, f.call("POST", "/submissions", create(b.ID, 1, 0), 409), "previous_operation_required")
 	requireReason(t, f.call("POST", "/submissions", create(c.ID, 1, 0), 409), "previous_operation_required")
-	first := f.save(a.ID, `{"counts":{"total_qty":60,"qualified_qty":55},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}`)
-	f.save(b.ID, `{"counts":{"total_qty":55,"qualified_qty":50},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}`)
+	first := f.save(a.ID, `{"counts":{"total_qty":60,"qualified_qty":55},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}`)
+	f.save(b.ID, `{"counts":{"total_qty":55,"qualified_qty":50},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}`)
 	if g := group(b.ID); g.State != "OPEN" {
 		t.Fatal("downstream closed against provisional output", g)
 	}
@@ -47,11 +47,11 @@ func TestPreviousOperationQuantityLimit(t *testing.T) {
 		t.Fatal("wrong quantity limit", limit)
 	}
 	requireReason(t, action(group(b.ID), "close", "收料确认", 409), "manual_short_close_not_available")
-	second := f.save(a.ID, `{"counts":{"total_qty":40,"qualified_qty":35},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}`)
+	second := f.save(a.ID, `{"counts":{"total_qty":40,"qualified_qty":35},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}`)
 	if g := group(a.ID); g.State != "CLOSED" || g.CloseKind != "AUTO" {
 		t.Fatal("first operation did not close at initial quantity", g)
 	}
-	f.save(b.ID, `{"counts":{"total_qty":35,"qualified_qty":30},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}`)
+	f.save(b.ID, `{"counts":{"total_qty":35,"qualified_qty":30},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}`)
 	if g := group(b.ID); g.State != "CLOSED" || g.CloseKind != "AUTO" {
 		t.Fatal("second operation did not close at final predecessor output", g)
 	}
@@ -69,14 +69,14 @@ func TestPreviousOperationQuantityLimit(t *testing.T) {
 	}
 	report, through := snapshot()
 	requireReason(t, f.call("PATCH", "/submissions/"+first.Submission.ID,
-		`{"expected_version":1,"patch":{"counts":{"qualified_qty":54},"lines":[{"seq":1,"defects":{"prick":{"concave":6}}}]}}`, 422), "total_qty_exceeds_previous_operation_qualified_qty")
+		`{"expected_version":1,"patch":{"counts":{"qualified_qty":54},"lines":[{"seq":1,"defects":{"test-prick":{"concave":6}}}]}}`, 422), "total_qty_exceeds_previous_operation_qualified_qty")
 	requireReason(t, f.call("POST", "/submissions/"+second.Submission.ID+"/cancel",
 		`{"expected_version":1,"reason":"前序数量录错"}`, 422), "total_qty_exceeds_previous_operation_qualified_qty")
 	if after, last := snapshot(); !bytes.Equal(report, after) || last != through {
 		t.Fatal("failed upstream edit or cancellation changed the report")
 	}
 
-	f.save(c.ID, `{"counts":{"total_qty":78,"qualified_qty":75},"lines":[{"seq":1,"defects":{"prick":{"concave":3}}}]}`)
+	f.save(c.ID, `{"counts":{"total_qty":78,"qualified_qty":75},"lines":[{"seq":1,"defects":{"test-prick":{"concave":3}}}]}`)
 	if g := group(c.ID); g.State != "OPEN" {
 		t.Fatal("shortage should require confirmation", g)
 	}
@@ -104,9 +104,9 @@ func TestPendingPredecessorOutputClosesDownstreamOnLaterEdit(t *testing.T) {
 	opA, opB := f.op("A"), f.op("B")
 	a := f.group(lot.ID, opA, f.token)
 	b := f.group(lot.ID, opB, f.token)
-	f.save(a.ID, `{"counts":{"total_qty":90,"qualified_qty":80},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	f.save(a.ID, `{"counts":{"total_qty":90,"qualified_qty":80},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	pending := f.save(a.ID, `{"counts":{"total_qty":10}}`)
-	f.save(b.ID, `{"counts":{"total_qty":80,"qualified_qty":70},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	f.save(b.ID, `{"counts":{"total_qty":80,"qualified_qty":70},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	getState := func() ledger.Group {
 		t.Helper()
 		var d ledger.GroupDetail
@@ -116,7 +116,7 @@ func TestPendingPredecessorOutputClosesDownstreamOnLaterEdit(t *testing.T) {
 	if g := getState(); g.State != "OPEN" {
 		t.Fatal("downstream closed before all predecessor output was known", g)
 	}
-	f.call("PATCH", "/submissions/"+pending.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":0},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}}`, 200)
+	f.call("PATCH", "/submissions/"+pending.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":0},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}}`, 200)
 	if g := getState(); g.CloseKind != "AUTO" {
 		t.Fatal("downstream did not close when predecessor output became final", g)
 	}
@@ -130,7 +130,7 @@ func TestSamplingDoesNotUseProductionQuantities(t *testing.T) {
 	for _, key := range []string{"sample-1", "sample-2"} {
 		var d ledger.Detail
 		decode(t, f.request("POST", "/api/v2/submissions",
-			fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":150,"qualified_qty":145},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}}`, b.ID),
+			fmt.Sprintf(`{"operation_group_id":%q,"content":{"counts":{"total_qty":150,"qualified_qty":145},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}}`, b.ID),
 			f.sampling, key, 201).Data, &d)
 		if d.Lot.Quantity != 100 || d.Submission.State != "ACTIVE" {
 			t.Fatal("sampling altered production quantity", d)
@@ -143,7 +143,7 @@ func TestSamplingDoesNotUseProductionQuantities(t *testing.T) {
 	path := "/order-batches/" + lot.ID
 	f.call("PATCH", path, `{"expected_version":1,"reason":"核对初始生产量","order_batch_qty":90}`, 200)
 	a := f.group(lot.ID, opA, f.token)
-	f.save(a.ID, `{"counts":{"total_qty":90,"qualified_qty":80},"lines":[{"seq":1,"defects":{"prick":{"concave":10}}}]}`)
+	f.save(a.ID, `{"counts":{"total_qty":90,"qualified_qty":80},"lines":[{"seq":1,"defects":{"test-prick":{"concave":10}}}]}`)
 	requireReason(t, f.call("PATCH", path, `{"expected_version":2,"reason":"锁定后改量","order_batch_qty":89}`, 422), "total_qty_exceeds_order_batch_qty")
 	var audit struct {
 		Items []struct{ Action, Reason string }

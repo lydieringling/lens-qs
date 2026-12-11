@@ -66,17 +66,18 @@ func (s *Submission) UnmarshalJSON(raw []byte) error {
 
 type Revision struct {
 	changeIDs    []string
-	ID           string  `json:"id"`
-	SubmissionID string  `json:"submission_id"`
-	No           int64   `json:"revision_no"`
-	BaseID       *string `json:"base_revision_id"`
-	Template     string  `json:"template_version"`
-	Schema       string  `json:"content_schema_version"`
-	Content      Content `json:"content"`
-	SavedBy      string  `json:"saved_by"`
-	SavedName    string  `json:"saved_actor_name"`
-	SavedAt      string  `json:"saved_at"`
-	Reason       *string `json:"reason"`
+	ID           string            `json:"id"`
+	SubmissionID string            `json:"submission_id"`
+	No           int64             `json:"revision_no"`
+	BaseID       *string           `json:"base_revision_id"`
+	Template     string            `json:"template_version"`
+	Schema       string            `json:"content_schema_version"`
+	Content      Content           `json:"content"`
+	DefectLabels map[string]string `json:"defect_labels,omitempty"`
+	SavedBy      string            `json:"saved_by"`
+	SavedName    string            `json:"saved_actor_name"`
+	SavedAt      string            `json:"saved_at"`
+	Reason       *string           `json:"reason"`
 }
 type SubmissionGroup struct {
 	ID             string `db:"group_id" json:"id"`
@@ -97,14 +98,16 @@ type Detail struct {
 	Group      *SubmissionGroup `json:"operation_group,omitempty"`
 }
 type Mutation struct {
-	Registration *FormRegistration `json:"form_registration,omitempty"`
-	Lot          *ProductLot       `json:"product_lot,omitempty"`
-	Group        *Group            `json:"group,omitempty"`
-	Details      []Detail          `json:"details,omitempty"`
-	Progress     *Progress         `json:"progress,omitempty"`
-	Target       *PassRateTarget   `json:"pass_rate_target,omitempty"`
-	Candidate    *PersonCandidate  `json:"person_candidate,omitempty"`
-	Completion   *Completion       `json:"completion,omitempty"`
+	Registration     *FormRegistration `json:"form_registration,omitempty"`
+	Lot              *ProductLot       `json:"product_lot,omitempty"`
+	Group            *Group            `json:"group,omitempty"`
+	Details          []Detail          `json:"details,omitempty"`
+	Progress         *Progress         `json:"progress,omitempty"`
+	Target           *PassRateTarget   `json:"pass_rate_target,omitempty"`
+	Candidate        *PersonCandidate  `json:"person_candidate,omitempty"`
+	Completion       *Completion       `json:"completion,omitempty"`
+	Defect           *DefectItem       `json:"defect_item,omitempty"`
+	OperationDefects *OperationDefects `json:"operation_defects,omitempty"`
 }
 
 type writeScope uint8
@@ -114,6 +117,7 @@ const (
 	registrationWrite
 	targetWrite
 	candidateWrite
+	defectWrite
 )
 
 type Request struct {
@@ -472,6 +476,10 @@ func (r *Repository) Save(in SaveInput) (Detail, error) {
 	if create {
 		prefix = "content."
 	}
+	defectLabels, e := r.prepareDefects(group.OperationID, baseID, base, &content, prefix)
+	if e != nil {
+		return Detail{}, e
+	}
 	_, linesProvided := patchObject["lines"]
 	totalChanged := !sameValue(content.Counts.Total, base.Counts.Total)
 	qualifiedChanged := !sameValue(content.Counts.Qualified, base.Counts.Qualified)
@@ -491,7 +499,7 @@ func (r *Repository) Save(in SaveInput) (Detail, error) {
 	if e != nil {
 		return Detail{}, e
 	}
-	rev := Revision{ID: id.New(), SubmissionID: s.ID, No: no, BaseID: baseID, Template: formfields.CurrentTemplateVersion, Schema: formfields.CurrentSchemaVersion, Content: content, SavedBy: w.Actor.ID, SavedName: w.Actor.Name, SavedAt: w.Time, Reason: in.Reason}
+	rev := Revision{ID: id.New(), SubmissionID: s.ID, No: no, BaseID: baseID, Template: formfields.CurrentTemplateVersion, Schema: formfields.CurrentSchemaVersion, Content: content, DefectLabels: defectLabels, SavedBy: w.Actor.ID, SavedName: w.Actor.Name, SavedAt: w.Time, Reason: in.Reason}
 	s.CurrentRevisionID = rev.ID
 	s.LastSavedBy = w.Actor.ID
 	s.LastSavedAt = w.Time
@@ -536,19 +544,21 @@ func (r *Repository) insertRevision(rev Revision, d Derived) error {
 	if _, e := w.ExecContext(w.Context, w.Rebind(q), rev.ID, rev.SubmissionID, rev.No, rev.BaseID, rev.Template, rev.Schema, string(raw), rev.SavedBy, rev.SavedName, rev.SavedAt, rev.Reason, c.Counts.Total, c.Counts.Qualified, c.Counts.Defect, d.InspectedDay, d.SubmittedDay, c.MachineNo, c.PaperInspector, c.PaperSubmitter, c.PaperMachineOperator, c.PaperHandoverBy, c.SampleRaw, c.SampleProject, c.SampleModel, c.SampleSpec, c.SampleSize, c.SampleSide, store.BoolInt(d.Complete), string(missing), c.PaperUnitText); e != nil {
 		return e
 	}
-	for _, l := range c.Lines {
-		cols := []string{"revision_id", "seq", "total_qty", "qualified_qty", "defect_qty", "remark"}
-		args := []any{rev.ID, l.Seq, l.Total, l.Qualified, l.Defect, l.Remark}
-		for _, code := range formfields.DefectCodes() {
-			v := l.Defects[code]
-			for j, surface := range formfields.Surfaces {
-				cols = append(cols, code+"_"+surface)
-				args = append(args, []*int64{v.Concave, v.Convex, v.Both}[j])
-			}
-		}
-		qs := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
-		if _, e := w.ExecContext(w.Context, w.Rebind(`INSERT INTO revision_lines(`+strings.Join(cols, ",")+`) VALUES(`+qs+`)`), args...); e != nil {
+	for code, label := range rev.DefectLabels {
+		if _, e := w.ExecContext(w.Context, w.Rebind(`INSERT INTO revision_defect_items(revision_id,defect_code,label) VALUES(?,?,?)`), rev.ID, code, label); e != nil {
 			return e
+		}
+	}
+	for _, l := range c.Lines {
+		if _, e := w.ExecContext(w.Context, w.Rebind(`INSERT INTO revision_lines(revision_id,seq,total_qty,qualified_qty,defect_qty,remark) VALUES(?,?,?,?,?,?)`), rev.ID, l.Seq, l.Total, l.Qualified, l.Defect, l.Remark); e != nil {
+			return e
+		}
+		for code, cell := range l.Defects {
+			if cell.recorded() {
+				if _, e := w.ExecContext(w.Context, w.Rebind(`INSERT INTO revision_line_defects(revision_id,seq,defect_code,concave,convex,both_faces) VALUES(?,?,?,?,?,?)`), rev.ID, l.Seq, code, cell.Concave, cell.Convex, cell.Both); e != nil {
+					return e
+				}
+			}
 		}
 	}
 	for _, q := range c.Changes {

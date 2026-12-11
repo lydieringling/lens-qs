@@ -24,12 +24,20 @@ func Register(g *gin.RouterGroup, db *sqlx.DB) {
 	g.GET("/form-registrations/:id", h.registration)
 	g.PATCH("/form-registrations/:id", h.updateRegistration)
 	g.POST("/form-registrations/:id/archive", h.archiveRegistration)
+	g.POST("/form-registrations/:id/unarchive", h.unarchiveRegistration)
 	g.POST("/form-registrations/:id/order-batches", h.createOrderBatch)
 	g.GET("/order-batches", h.lots)
 	g.GET("/order-batches/:id", h.lot)
 	g.PATCH("/order-batches/:id", h.updateOrderBatch)
 	g.POST("/order-batches/:id/archive", h.archiveOrderBatch)
+	g.POST("/order-batches/:id/unarchive", h.unarchiveOrderBatch)
 	g.GET("/dict/sample-types", h.sampleTypes)
+	g.GET("/defect-items", h.defectItems)
+	g.POST("/defect-items", h.createDefectItem)
+	g.PATCH("/defect-items/:code", h.updateDefectItem)
+	g.DELETE("/defect-items/:code", h.deleteDefectItem)
+	g.GET("/inspection-operations/:operation_id/defect-items", h.operationDefects)
+	g.PUT("/inspection-operations/:operation_id/defect-items", h.updateOperationDefects)
 	g.GET("/inspection-operations/:operation_id/person-candidates", h.personCandidates)
 	g.POST("/inspection-operations/:operation_id/person-candidates", h.createPersonCandidate)
 	g.PATCH("/inspection-operations/:operation_id/person-candidates/:candidate_id", h.updatePersonCandidate)
@@ -524,6 +532,9 @@ func (h HTTP) revisions(c *gin.Context) {
 		if e = attachChangeIDs(ctx, q, items); e != nil {
 			return nil, e
 		}
+		if e = attachDefectLabels(ctx, q, items); e != nil {
+			return nil, e
+		}
 		return httpx.NewPage(items, n, page, size), nil
 	})
 }
@@ -542,6 +553,9 @@ func (h HTTP) revision(c *gin.Context) {
 		}
 		output := []Revision{rev}
 		if e = attachChangeIDs(ctx, q, output); e != nil {
+			return nil, e
+		}
+		if e = attachDefectLabels(ctx, q, output); e != nil {
 			return nil, e
 		}
 		rev = output[0]

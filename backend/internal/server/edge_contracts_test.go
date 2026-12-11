@@ -21,13 +21,17 @@ func TestG2CatalogAndWhitespaceQuery(t *testing.T) {
 			Order int    `json:"order"`
 		} `json:"defect_categories"`
 	}
-	decode(t, f.call("GET", "/form-fields", "", 200).Data, &catalog)
+	decode(t, f.call("GET", "/form-fields?schema_version=4", "", 200).Data, &catalog)
 	if len(catalog.Surfaces) != 3 || catalog.Surfaces[0].Code != "concave" || catalog.Surfaces[0].Label != "凹面" || len(catalog.Defects) != 37 || catalog.Defects[35].Code != "cnc_defect" || catalog.Defects[36].Code != "dmc" {
 		t.Fatal(catalog)
 	}
 	decode(t, f.call("GET", "/form-fields?schema_version=2", "", 200).Data, &catalog)
 	if len(catalog.Defects) != 35 || catalog.Defects[34].Order != 35 {
 		t.Fatal("legacy defect catalog changed", catalog)
+	}
+	decode(t, f.call("GET", "/form-fields", "", 200).Data, &catalog)
+	if len(catalog.Defects) != 0 {
+		t.Fatal("current field schema must use dynamic defect codes", catalog)
 	}
 	f.legacySubmission(f.uid, "", `{"sample_project":"\t　 ","sample_raw":"CaseSensitive"}`)
 	var list struct {

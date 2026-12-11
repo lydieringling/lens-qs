@@ -292,9 +292,10 @@ func (h HTTP) summary(c *gin.Context) {
 }
 
 type DefectResult struct {
-	Code     string               `json:"code"`
-	Label    string               `json:"label"`
-	Surfaces map[string]CountUnit `json:"surfaces"`
+	Code            string               `json:"code"`
+	Label           string               `json:"label"`
+	ApplicableCount int                  `json:"applicable_count"`
+	Surfaces        map[string]CountUnit `json:"surfaces"`
 }
 
 func defectStats(ctx context.Context, q store.Reader, f Filter, s store.Snapshot) (gin.H, error) {
@@ -308,54 +309,41 @@ func defectStats(ctx context.Context, q store.Reader, f Filter, s store.Snapshot
 	}
 	where, args := f.where(false)
 	out := []DefectResult{}
-	inner, outer := []string{}, []string{}
-	cellCount := len(formfields.DefectGroups) * len(formfields.Surfaces)
-	for i, d := range formfields.DefectGroups {
-		for j, surface := range formfields.Surfaces {
-			n := i*len(formfields.Surfaces) + j
-			col := d.Code + "_" + surface
-			inner = append(inner, fmt.Sprintf("COALESCE(SUM(l.%s),0) c%d,CASE WHEN COUNT(l.seq)=0 OR COUNT(l.%s)<COUNT(l.seq) THEN 1 ELSE 0 END u%d", col, n, col, n))
-			outer = append(outer, fmt.Sprintf("CAST(COALESCE(SUM(c%d),0) AS TEXT),COALESCE(SUM(u%d),0)", n, n))
-		}
-	}
-	result, e := q.QueryxContext(ctx, q.Rebind(`SELECT `+strings.Join(outer, ",")+` FROM (SELECT `+strings.Join(inner, ",")+joined+` LEFT JOIN revision_lines l ON l.revision_id=r.id`+where+` GROUP BY s.id) cell_totals`), args...)
+	result, e := q.QueryxContext(ctx, q.Rebind(`WITH selected AS (SELECT r.id`+joined+where+`), per_revision AS (
+		SELECT a.defect_code,
+			SUM(v.concave) AS concave,SUM(v.convex) AS convex,SUM(v.both_faces) AS both_faces,
+			CASE WHEN COUNT(l.seq)=0 OR COUNT(v.concave)<COUNT(l.seq) THEN 1 ELSE 0 END AS missing_concave,
+			CASE WHEN COUNT(l.seq)=0 OR COUNT(v.convex)<COUNT(l.seq) THEN 1 ELSE 0 END AS missing_convex,
+			CASE WHEN COUNT(l.seq)=0 OR COUNT(v.both_faces)<COUNT(l.seq) THEN 1 ELSE 0 END AS missing_both
+		FROM selected s JOIN revision_defect_items a ON a.revision_id=s.id
+		LEFT JOIN revision_lines l ON l.revision_id=s.id
+		LEFT JOIN revision_line_defects v ON v.revision_id=l.revision_id AND v.seq=l.seq AND v.defect_code=a.defect_code
+		GROUP BY s.id,a.defect_code
+	)
+	SELECT d.code,d.label,COUNT(p.defect_code),
+		CAST(COALESCE(SUM(p.concave),0) AS TEXT),COALESCE(SUM(p.missing_concave),0),
+		CAST(COALESCE(SUM(p.convex),0) AS TEXT),COALESCE(SUM(p.missing_convex),0),
+		CAST(COALESCE(SUM(p.both_faces),0) AS TEXT),COALESCE(SUM(p.missing_both),0)
+	FROM defect_items d LEFT JOIN per_revision p ON p.defect_code=d.code
+	GROUP BY d.code,d.label,d.active,d.sort_no HAVING d.active=1 OR COUNT(p.defect_code)>0 ORDER BY d.sort_no,d.code`), args...)
 	if e != nil {
-		if strings.Contains(strings.ToLower(e.Error()), "overflow") {
-			return nil, invalid("quantity_overflow", "defects")
-		}
-		return nil, e
+		return nil, defectStatsError(e)
 	}
 	defer result.Close()
-	known := make([]string, cellCount)
-	unknown := make([]int, cellCount)
-	dest := make([]any, 0, 2*cellCount)
-	for i := range known {
-		dest = append(dest, &known[i], &unknown[i])
-	}
-	if !result.Next() {
-		if e = result.Err(); e == nil {
-			e = fmt.Errorf("missing defect aggregate")
+	for result.Next() {
+		item := DefectResult{Surfaces: map[string]CountUnit{}}
+		var known [3]string
+		var unknown [3]int
+		if e = result.Scan(&item.Code, &item.Label, &item.ApplicableCount, &known[0], &unknown[0], &known[1], &unknown[1], &known[2], &unknown[2]); e != nil {
+			return nil, e
 		}
-		if strings.Contains(strings.ToLower(e.Error()), "overflow") {
-			return nil, invalid("quantity_overflow", "defects")
-		}
-		return nil, e
-	}
-	if e = result.Scan(dest...); e != nil {
-		return nil, e
-	}
-	result.Close()
-	index := 0
-	for _, d := range formfields.DefectGroups {
-		item := DefectResult{Code: d.Code, Label: d.Label, Surfaces: map[string]CountUnit{}}
-		for _, surface := range formfields.Surfaces {
-			n, e := strconv.ParseInt(known[index], 10, 64)
+		for i, surface := range formfields.Surfaces {
+			n, e := strconv.ParseInt(known[i], 10, 64)
 			if e != nil || n < 0 || n > MaxQuantity {
 				return nil, invalid("quantity_overflow", "defects")
 			}
-			u := CountUnit{KnownSum: n, UnknownCount: unknown[index]}
-			index++
-			u.Complete = u.UnknownCount == 0
+			u := CountUnit{KnownSum: n, UnknownCount: unknown[i]}
+			u.Complete = item.ApplicableCount > 0 && u.UnknownCount == 0
 			if u.Complete {
 				v := u.KnownSum
 				u.Value = &v
@@ -364,7 +352,17 @@ func defectStats(ctx context.Context, q store.Reader, f Filter, s store.Snapshot
 		}
 		out = append(out, item)
 	}
+	if e = result.Err(); e != nil {
+		return nil, defectStatsError(e)
+	}
 	return gin.H{"defects": out, "as_of": m.AsOf, "through_event_id": m.Through, "included_revision_ids": m.Included, "unknown_day_count": m.Unknown, "notes": m.Notes}, nil
+}
+
+func defectStatsError(err error) error {
+	if strings.Contains(strings.ToLower(err.Error()), "overflow") {
+		return invalid("quantity_overflow", "defects")
+	}
+	return err
 }
 func (h HTTP) defects(c *gin.Context) {
 	if !query(c, statNames()...) {

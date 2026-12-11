@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/myonku/lens-qs-api/internal/formfields"
 	"github.com/myonku/lens-qs-api/internal/pkg/httpx"
 	"github.com/myonku/lens-qs-api/internal/store"
 	"github.com/xuri/excelize/v2"
@@ -60,6 +59,7 @@ func (h HTTP) exportSubmissions(c *gin.Context) {
 		return
 	}
 	var records []exportRecord
+	var defects []DefectItem
 	ctx := c.Request.Context()
 	_, err = store.ReadView(ctx, h.DB, func(q store.Reader, _ store.Snapshot) error {
 		where, args := f.where(false)
@@ -68,17 +68,22 @@ func (h HTTP) exportSubmissions(c *gin.Context) {
 			order = submissionPageOrder
 			args = append(args, f.Size, (f.Page-1)*f.Size)
 		}
-		return q.SelectContext(ctx, &records, q.Rebind(`SELECT COALESCE(g.operation_id,'') operation_id,
+		if e := q.SelectContext(ctx, &records, q.Rebind(`SELECT COALESCE(g.operation_id,'') operation_id,
 			COALESCE(g.operation_label,'未归组') operation_label, s.inspection_kind,
 			COALESCE(f.id,'') form_id, COALESCE(f.shared_form_no,'') form_no,
 			COALESCE(t.drawing_no,'') sample_identity, COALESCE(p.id,'') order_batch_id,
-			p.order_batch_no, s.batch_no, s.batch_no_source, r.content_json`+joined+where+order), args...)
+			p.order_batch_no, s.batch_no, s.batch_no_source, r.content_json`+joined+where+order), args...); e != nil || len(records) == 0 {
+			return e
+		}
+		return q.SelectContext(ctx, &defects, q.Rebind(`SELECT `+defectColumns+` FROM defect_items WHERE active=1 OR code IN (
+			SELECT v.defect_code FROM (SELECT r.id`+joined+where+order+`) selected JOIN revision_line_defects v ON v.revision_id=selected.id
+		) ORDER BY sort_no,code`), args...)
 	})
 	if err != nil {
 		httpx.Fail(c, store.StorageError(err))
 		return
 	}
-	book, err := submissionWorkbook(records)
+	book, err := submissionWorkbook(records, defects)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -93,9 +98,9 @@ func (h HTTP) exportSubmissions(c *gin.Context) {
 	c.Data(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data.Bytes())
 }
 
-func submissionWorkbook(records []exportRecord) (*excelize.File, error) {
+func submissionWorkbook(records []exportRecord, defects []DefectItem) (*excelize.File, error) {
 	book := excelize.NewFile()
-	if err := fillSubmissionWorkbook(book, records); err != nil {
+	if err := fillSubmissionWorkbook(book, records, defects); err != nil {
 		book.Close()
 		return nil, err
 	}
@@ -118,13 +123,21 @@ func groupExportRecords(records []exportRecord, key func(exportRecord) string) [
 	return groups
 }
 
-func fillSubmissionWorkbook(book *excelize.File, records []exportRecord) error {
+func fillSubmissionWorkbook(book *excelize.File, records []exportRecord, defects []DefectItem) error {
 	if len(records) == 0 {
 		return book.SetSheetName("Sheet1", "无匹配数据")
 	}
 	headers := []string{"订单批次号", "样品型号", "检验时间", "检验总数", "合格品", "不合格品"}
-	for _, defect := range formfields.DefectGroups {
-		headers = append(headers, defect.Label)
+	labelCounts := make(map[string]int, len(defects))
+	for _, defect := range defects {
+		labelCounts[defect.Label]++
+	}
+	for _, defect := range defects {
+		label := defect.Label
+		if defect.Legacy && labelCounts[label] > 1 {
+			label += "（旧版）"
+		}
+		headers = append(headers, label)
 	}
 	headers = append(headers, "检验类型", "批次号来源", "备注")
 	lastCol, err := excelize.ColumnNumberToName(len(headers))
@@ -203,12 +216,12 @@ func fillSubmissionWorkbook(book *excelize.File, records []exportRecord) error {
 			if err != nil {
 				return err
 			}
-			defects, err := exportDefectCounts(contents)
+			defectCounts, err := exportDefectCounts(contents, defects)
 			if err != nil {
 				return err
 			}
 			values := append(identity, cellQuantity(counts.Total.Value), cellQuantity(counts.Qualified.Value), cellQuantity(counts.Defect.Value))
-			values = append(values, defects...)
+			values = append(values, defectCounts...)
 			values = append(values, kind, source, remark)
 			return writeRow(&values, style)
 		}
@@ -290,9 +303,9 @@ func fillSubmissionWorkbook(book *excelize.File, records []exportRecord) error {
 
 // exportDefectCounts sums recorded values across all three surfaces.
 // A category without any recorded value is left blank, including for old revisions.
-func exportDefectCounts(contents []Content) ([]any, error) {
-	values := make([]any, len(formfields.DefectGroups))
-	for i, defect := range formfields.DefectGroups {
+func exportDefectCounts(contents []Content, defects []DefectItem) ([]any, error) {
+	values := make([]any, len(defects))
+	for i, defect := range defects {
 		var sum int64
 		recorded := false
 		for _, content := range contents {

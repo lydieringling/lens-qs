@@ -1,4 +1,4 @@
-// Package formfields provides the shared v2 defect/surface catalogue.
+// Package formfields provides the versioned v2 field and surface catalogue.
 package formfields
 
 // 表面维度。
@@ -24,7 +24,7 @@ type Defect struct {
 	Label string `json:"label"` // 中文列名，如 "点伤"
 }
 
-// DefectGroups 是全部不良缺陷列，顺序与纸质表单一致。
+// DefectGroups 是字段结构 2 至 4 的固定缺陷列，顺序与纸质表单一致。
 //
 // 说明：每一项都包含凹面 / 凸面 / 双面三个计数子列。
 var DefectGroups = []Defect{

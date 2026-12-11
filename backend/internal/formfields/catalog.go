@@ -7,13 +7,15 @@ const (
 	LegacyTemplateVersion   = "general-1"
 	PreviousSchemaVersion   = "3"
 	PreviousTemplateVersion = "general-2"
-	CurrentSchemaVersion    = "4"
-	CurrentTemplateVersion  = "general-3"
+	FixedSchemaVersion      = "4"
+	FixedTemplateVersion    = "general-3"
+	CurrentSchemaVersion    = "5"
+	CurrentTemplateVersion  = "general-4"
 )
 
 func SupportsSchema(version string) bool {
 	switch version {
-	case LegacySchemaVersion, PreviousSchemaVersion, CurrentSchemaVersion:
+	case LegacySchemaVersion, PreviousSchemaVersion, FixedSchemaVersion, CurrentSchemaVersion:
 		return true
 	}
 	return false
@@ -39,6 +41,9 @@ func Catalog(version string) FieldCatalog {
 	if version == LegacySchemaVersion {
 		defects = defects[:35]
 	}
+	if version == CurrentSchemaVersion {
+		defects = []Defect{}
+	}
 	c := FieldCatalog{SchemaVersion: version, Surfaces: Surfaces, DefectCategories: defects}
 	add := func(path, kind string, nullable, ro bool) {
 		label := labels[path]
@@ -48,9 +53,9 @@ func Catalog(version string) FieldCatalog {
 		c.Fields = append(c.Fields, Field{path, label, kind, nullable, ro, len(c.Fields) + 1})
 	}
 	for _, p := range strings.Fields("shared_form_no sample_identity operation_id operation_group_id batch_no inspection_kind") {
-		add(p, "string", p == "batch_no" || p == "operation_group_id", p == "batch_no" && version == CurrentSchemaVersion)
+		add(p, "string", p == "batch_no" || p == "operation_group_id", p == "batch_no" && (version == FixedSchemaVersion || version == CurrentSchemaVersion))
 	}
-	if version == CurrentSchemaVersion {
+	if version == FixedSchemaVersion || version == CurrentSchemaVersion {
 		add("batch_no_source", "string", false, true)
 	} else {
 		add("scope", "string", false, true)
@@ -75,6 +80,12 @@ func Catalog(version string) FieldCatalog {
 		for _, s := range Surfaces {
 			add("lines[].defects."+d.Code+"."+s, "quantity", true, false)
 			c.Fields[len(c.Fields)-1].Label = d.Label + " / " + SurfaceLabels[s]
+		}
+	}
+	if version == CurrentSchemaVersion {
+		for _, s := range Surfaces {
+			add("lines[].defects.*."+s, "quantity", true, false)
+			c.Fields[len(c.Fields)-1].Label = "缺陷项 / " + SurfaceLabels[s]
 		}
 	}
 	for _, p := range strings.Fields("kind direction quantity reason occurred_date occurred_at") {

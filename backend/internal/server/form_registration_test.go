@@ -248,7 +248,7 @@ func TestFormRegistrationCorrectionAcrossCurrentAndHistoricalViews(t *testing.T)
 	cancelled := f.save(normal.ID, `{"paper_inspected_date":"2026-11-05"}`)
 	tested := f.save(normal.ID, record)
 	var sampled ledger.Detail
-	decode(t, f.request("POST", "/api/v2/submissions", fmt.Sprintf(`{"operation_group_id":%q,"content":{"paper_inspected_date":"2026-11-05","counts":{"total_qty":20,"qualified_qty":18},"lines":[{"seq":1,"defects":{"prick":{"concave":2}}}]}}`, sampling.ID), f.sampling, "sampled", 201).Data, &sampled)
+	decode(t, f.request("POST", "/api/v2/submissions", fmt.Sprintf(`{"operation_group_id":%q,"content":{"paper_inspected_date":"2026-11-05","counts":{"total_qty":20,"qualified_qty":18},"lines":[{"seq":1,"defects":{"test-prick":{"concave":2}}}]}}`, sampling.ID), f.sampling, "sampled", 201).Data, &sampled)
 	f.call("POST", "/submissions/"+cancelled.Submission.ID+"/cancel", `{"expected_version":1,"reason":"作废"}`, 200)
 
 	reportPath := "/reports/product-lots/" + lot.ID + "?inspection_kind=ALL"
@@ -404,7 +404,7 @@ func TestFormRegistrationCorrectionAcrossCurrentAndHistoricalViews(t *testing.T)
 	if len(audit.Items) != 3 || audit.Items[0].Action != "update" || audit.Items[0].Actor == "" || audit.Items[0].Actor == f.uid || audit.Items[0].Time == "" || audit.Items[0].Reason != "核对登记" || audit.Items[0].Before.Version != 2 || audit.Items[0].Before.SharedFormNo != lot.SharedFormNo || audit.Items[0].After.Version != 3 || audit.Items[0].After.SharedFormNo != form || audit.Items[1].Action != "allocation_changed" {
 		t.Fatal("registration audit was not recorded independently", audit)
 	}
-	f.call("PATCH", "/submissions/"+tested.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":92},"lines":[{"seq":1,"defects":{"prick":{"concave":8}}}],"remark":"后续更正"}}`, 200)
+	f.call("PATCH", "/submissions/"+tested.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":92},"lines":[{"seq":1,"defects":{"test-prick":{"concave":8}}}],"remark":"后续更正"}}`, 200)
 	if after := f.call("GET", priorPath, "", 200).Data; !bytes.Equal(after, before) {
 		t.Fatal("later registration and content updates changed a historical snapshot")
 	}
@@ -495,7 +495,7 @@ func TestOrderBatchQuantityLimitsAndAtomicRollback(t *testing.T) {
 	requireReason(t, f.call("POST", upstreamCancel, `{"expected_version":1,"reason":"释放累计量"}`, 422), "total_qty_exceeds_previous_operation_qualified_qty")
 	f.call("POST", "/submissions/"+nextRecord.Submission.ID+"/cancel", `{"expected_version":1,"reason":"后序先撤销"}`, 200)
 	f.call("POST", upstreamCancel, `{"expected_version":1,"reason":"释放累计量"}`, 200)
-	f.call("PATCH", pendingPath, `{"expected_version":2,"patch":{"counts":{"total_qty":60},"lines":[{"seq":1,"defects":{"prick":{"concave":60}}}]}}`, 200)
+	f.call("PATCH", pendingPath, `{"expected_version":2,"patch":{"counts":{"total_qty":60},"lines":[{"seq":1,"defects":{"test-prick":{"concave":60}}}]}}`, 200)
 
 	zero := f.register("QS-ZERO", sample05, 0)
 	zeroGroup := f.group(zero.ID, a, f.token)

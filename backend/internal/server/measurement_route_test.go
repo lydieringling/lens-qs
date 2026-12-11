@@ -54,7 +54,7 @@ func (f *apiFixture) lotGroups(lotID string) map[string]ledger.GroupDetail {
 }
 
 func qtyContent(total, qualified int) string {
-	return fmt.Sprintf(`{"counts":{"total_qty":%d,"qualified_qty":%d},"lines":[{"seq":1,"defects":{"prick":{"concave":%d}}}]}`, total, qualified, max(0, total-qualified))
+	return fmt.Sprintf(`{"counts":{"total_qty":%d,"qualified_qty":%d},"lines":[{"seq":1,"defects":{"test-prick":{"concave":%d}}}]}`, total, qualified, max(0, total-qualified))
 }
 
 func qtySubmission(group ledger.Group, total, qualified int) string {
@@ -108,7 +108,7 @@ func TestOQCClosesAtTieredTarget(t *testing.T) {
 	f.call("POST", "/submissions/"+last.Submission.ID+"/cancel", `{"expected_version":1,"reason":"取消末笔"}`, 200)
 	check("OPEN", 1_201, 124, new(int64(125)))
 	f.call("PATCH", "/submissions/"+output.Submission.ID,
-		`{"expected_version":1,"patch":{"counts":{"qualified_qty":1200},"lines":[{"seq":1,"defects":{"prick":{"concave":40}}}]}}`, 200)
+		`{"expected_version":1,"patch":{"counts":{"qualified_qty":1200},"lines":[{"seq":1,"defects":{"test-prick":{"concave":40}}}]}}`, 200)
 	check("CLOSED", 1_200, 124, new(int64(100)))
 	f.call("PATCH", "/submissions/"+first.Submission.ID,
 		`{"expected_version":1,"patch":{"counts":{"total_qty":99,"qualified_qty":99}}}`, 200)
@@ -163,7 +163,7 @@ func TestMeasurementRouteCompletionAndRollback(t *testing.T) {
 	if limit.Details["total_qty"] != float64(101) {
 		t.Fatal("expected combined branch total", limit)
 	}
-	f.call("PATCH", "/submissions/"+measurePending.Submission.ID, `{"expected_version":1,"patch":{"counts":{"total_qty":10,"qualified_qty":4},"lines":[{"seq":1,"defects":{"prick":{"concave":6}}}]}}`, 200)
+	f.call("PATCH", "/submissions/"+measurePending.Submission.ID, `{"expected_version":1,"patch":{"counts":{"total_qty":10,"qualified_qty":4},"lines":[{"seq":1,"defects":{"test-prick":{"concave":6}}}]}}`, 200)
 	groups := f.lotGroups(lot.ID)
 	for _, code := range []string{combinedOperation, measureOperation, oqcOperation} {
 		if g := groups[code].Group; g.State != "CLOSED" || g.CloseKind != "AUTO" {
@@ -201,9 +201,9 @@ func TestMeasurementRouteCompletionAndRollback(t *testing.T) {
 	report := "/reports/product-lots/" + lot.ID
 	before := f.call("GET", report, "", 200).Data
 	for _, rejected := range []struct{ method, path, body string }{
-		{"PATCH", arcFirst.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":89},"lines":[{"seq":1,"defects":{"prick":{"concave":1}}}]}}`},
+		{"PATCH", arcFirst.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":89},"lines":[{"seq":1,"defects":{"test-prick":{"concave":1}}}]}}`},
 		{"POST", arcPending.Submission.ID + "/cancel", `{"expected_version":2,"reason":"前序取消"}`},
-		{"PATCH", dmc.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":45},"lines":[{"seq":1,"defects":{"prick":{"concave":5}}}]}}`},
+		{"PATCH", dmc.Submission.ID, `{"expected_version":1,"patch":{"counts":{"qualified_qty":45},"lines":[{"seq":1,"defects":{"test-prick":{"concave":5}}}]}}`},
 		{"POST", dmc.Submission.ID + "/cancel", `{"expected_version":1,"reason":"前序取消"}`},
 	} {
 		requireReason(t, f.call(rejected.method, "/submissions/"+rejected.path, rejected.body, 422), "total_qty_exceeds_previous_operation_qualified_qty")

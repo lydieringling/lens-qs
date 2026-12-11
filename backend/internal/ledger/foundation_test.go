@@ -39,6 +39,15 @@ func newFixture(t *testing.T) *fixture {
 	if _, e := db.Exec(`INSERT INTO user_operations(user_id,operation_id) SELECT id,'op' FROM users`); e != nil {
 		t.Fatal(e)
 	}
+	for _, query := range []string{
+		`INSERT INTO defect_items(code,label,sort_no,active,legacy,version) VALUES('test-prick','测试点伤',38,1,0,1)`,
+		`INSERT INTO operation_defect_configs(operation_id,version) VALUES('op',2)`,
+		`INSERT INTO operation_defect_items(operation_id,defect_code) VALUES('op','test-prick')`,
+	} {
+		if _, e := db.Exec(query); e != nil {
+			t.Fatal(e)
+		}
+	}
 	f.run("NORMAL", func(r *Repository) (Mutation, error) {
 		l, e := fixtureOrder(r, " QS-001 ")
 		f.lot = l
@@ -102,6 +111,9 @@ func (f *fixture) legacySubmission(raw string) Detail {
 			return Mutation{}, err
 		}
 		rev := Revision{ID: s.CurrentRevisionID, SubmissionID: s.ID, No: 1, Template: "general-1", Schema: "2", Content: c, SavedBy: w.Actor.ID, SavedName: w.Actor.Name, SavedAt: w.Time}
+		if len(c.Lines) != 0 {
+			rev.DefectLabels = map[string]string{"test-prick": "测试点伤"}
+		}
 		if err = r.insertRevision(rev, d); err != nil {
 			return Mutation{}, err
 		}
@@ -117,7 +129,7 @@ func count(t *testing.T, db *sqlx.DB, table string) int {
 	return n
 }
 
-const paper = `{"paper_unit_text":"片","sample_raw":"  原始 型号  ","paper_inspector":"纸面甲","counts":{"total_qty":100,"qualified_qty":96,"defect_qty":4},"lines":[{"seq":1,"total_qty":90,"qualified_qty":85,"defect_qty":5,"defects":{"prick":{"concave":4}}}]}`
+const paper = `{"paper_unit_text":"片","sample_raw":"  原始 型号  ","paper_inspector":"纸面甲","counts":{"total_qty":100,"qualified_qty":96,"defect_qty":4},"lines":[{"seq":1,"total_qty":90,"qualified_qty":85,"defect_qty":5,"defects":{"test-prick":{"concave":4}}}]}`
 
 func TestG1IndependentGroupsHeaderAndLoss(t *testing.T) {
 	f := newFixture(t)
@@ -132,7 +144,7 @@ func TestG1IndependentGroupsHeaderAndLoss(t *testing.T) {
 	if e != nil || len(set) != 1 {
 		t.Fatal(set, e)
 	}
-	newer := f.save(SaveInput{ID: d.Submission.ID, ExpectedVersion: 1, Patch: []byte(`{"lines":[{"seq":2,"total_qty":7,"defects":{"prick":{"concave":4}}}]}`)})
+	newer := f.save(SaveInput{ID: d.Submission.ID, ExpectedVersion: 1, Patch: []byte(`{"lines":[{"seq":2,"total_qty":7,"defects":{"test-prick":{"concave":4}}}]}`)})
 	if *newer.Revision.Content.Counts.Total != 100 || newer.Revision.No != 2 {
 		t.Fatal(newer)
 	}

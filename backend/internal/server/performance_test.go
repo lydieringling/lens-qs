@@ -137,6 +137,10 @@ func TestG2AnnualScalePerformance(t *testing.T) {
 		}
 		exec(`INSERT INTO revision_lines(`+strings.Join(lineCols, ",")+`) SELECT `+strings.Join(expr, ",")+` FROM g2_load CROSS JOIN revision_lines l WHERE l.revision_id=?`+where, source.Revision.ID)
 	}
+	exec(`INSERT INTO revision_defect_items(revision_id,defect_code,label) SELECT r.id,m.defect_code,m.label
+		FROM submission_revisions r CROSS JOIN revision_defect_items m WHERE r.id LIKE 'perf-rev-%' AND m.revision_id=?`, source.Revision.ID)
+	exec(`INSERT INTO revision_line_defects(revision_id,seq,defect_code,concave,convex,both_faces) SELECT r.id,v.seq,v.defect_code,v.concave,v.convex,v.both_faces
+		FROM submission_revisions r CROSS JOIN revision_line_defects v WHERE r.id LIKE 'perf-rev-%' AND v.revision_id=?`, source.Revision.ID)
 	exec(`INSERT INTO quantity_changes(id,revision_id,kind,direction,quantity,reason,occurred_date,occurred_at) SELECT 'perf-change-'||r.id,r.id,'LOSS','DECREASE',NULL,'待核对',NULL,NULL FROM submission_revisions r WHERE r.id LIKE 'perf-rev-%'`)
 	// The load is one complete fixture transaction. History snapshots remain
 	// internally verifiable; production HTTP batch limits are tested separately.

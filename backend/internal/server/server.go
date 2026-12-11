@@ -47,7 +47,7 @@ func Build(d Deps) *gin.Engine {
 		var allowed []string
 		// New business handlers own their complete endpoint-specific whitelist.
 		path := c.FullPath()
-		for _, prefix := range []string{"/api/v2/form-registrations", "/api/v2/order-batches", "/api/v2/pass-rate-targets", "/api/v2/product-lots", "/api/v2/operation-groups", "/api/v2/submissions", "/api/v2/stats/", "/api/v2/reports/", "/api/v2/audit-logs", "/api/v2/sample/", "/api/v2/dict/drawings"} {
+		for _, prefix := range []string{"/api/v2/form-registrations", "/api/v2/order-batches", "/api/v2/pass-rate-targets", "/api/v2/defect-items", "/api/v2/product-lots", "/api/v2/operation-groups", "/api/v2/submissions", "/api/v2/stats/", "/api/v2/reports/", "/api/v2/audit-logs", "/api/v2/sample/", "/api/v2/dict/drawings"} {
 			if strings.HasPrefix(path, prefix) {
 				c.Next()
 				return
@@ -150,7 +150,7 @@ func Build(d Deps) *gin.Engine {
 			return
 		}
 		version := c.DefaultQuery("template_version", formfields.CurrentTemplateVersion)
-		if version != formfields.CurrentTemplateVersion && version != formfields.PreviousTemplateVersion && version != formfields.LegacyTemplateVersion {
+		if version != formfields.CurrentTemplateVersion && version != formfields.FixedTemplateVersion && version != formfields.PreviousTemplateVersion && version != formfields.LegacyTemplateVersion {
 			httpx.Fail(c, httpx.BadRequest("非法 template_version"))
 			return
 		}
